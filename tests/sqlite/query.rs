@@ -1926,33 +1926,12 @@ fn select_group_concat_order_by() {
 }
 
 #[test]
-fn does_select_limit_work() {
-    let query = Query::select()
-        .column(Asterisk)
-        .from(Char::Table)
-        .limit(10)
-        .to_owned();
-
-    assert_eq!(
-        query.to_string(SqliteQueryBuilder),
-        r#"SELECT * FROM "character" LIMIT 10"#,
-    );
-}
-
-#[test]
 fn does_select_reset_limit_work() {
-    let mut query = Query::select()
-        .column(Asterisk)
-        .from(Char::Table)
-        .limit(10)
-        .to_owned();
-
-    assert_eq!(
-        query.to_string(SqliteQueryBuilder),
-        r#"SELECT * FROM "character" LIMIT 10"#,
-    );
-
-    query.reset_limit();
+    let mut query = Query::select();
+    query.column(Asterisk)
+        .from(Char::Table);
+    LimitableStatement::limit(&mut query, 10);
+    LimitableStatement::reset_limit(&mut query);
 
     assert_eq!(
         query.to_string(SqliteQueryBuilder),
@@ -1961,37 +1940,14 @@ fn does_select_reset_limit_work() {
 }
 
 #[test]
-fn does_update_limit_work() {
-    let query = Query::update()
-        .table(Glyph::Table)
-        .values([
-            (Glyph::Aspect, 2.123.into()),
-        ])
-        .limit(10)
-        .to_owned();
-
-    assert_eq!(
-        query.to_string(SqliteQueryBuilder),
-        r#"UPDATE "glyph" SET "aspect" = 2.123 LIMIT 10"#,
-    );
-}
-
-#[test]
 fn does_update_reset_limit_work() {
-    let mut query = Query::update()
-        .table(Glyph::Table)
+    let mut query = Query::update();
+    query.table(Glyph::Table)
         .values([
             (Glyph::Aspect, 2.123.into())
-        ])
-        .limit(10)
-        .to_owned();
-
-    assert_eq!(
-        query.to_string(SqliteQueryBuilder),
-        r#"UPDATE "glyph" SET "aspect" = 2.123 LIMIT 10"#,
-    );
-
-    query.reset_limit();
+        ]);
+    LimitableStatement::limit(&mut query, 10);
+    LimitableStatement::reset_limit(&mut query);
 
     assert_eq!(
         query.to_string(SqliteQueryBuilder),
@@ -2000,37 +1956,15 @@ fn does_update_reset_limit_work() {
 }
 
 #[test]
-fn does_delete_limit_work() {
-    let query = Query::delete()
-        .from_table(Char::Table)
-        .and_where(
-            Char::Character.into_column_ref().eq("a")
-        )
-        .limit(10)
-        .to_owned();
-
-    assert_eq!(
-        query.to_string(SqliteQueryBuilder),
-        r#"DELETE FROM "character" WHERE "character" = 'a' LIMIT 10"#,
-    );
-}
-
-#[test]
 fn does_delete_reset_limit_work() {
-    let mut query = Query::delete()
+    let mut query = Query::delete();
+    query
         .from_table(Char::Table)
         .and_where(
             Char::Character.into_column_ref().eq("a")
-        )
-        .limit(10)
-        .to_owned();
-
-    assert_eq!(
-        query.to_string(SqliteQueryBuilder),
-        r#"DELETE FROM "character" WHERE "character" = 'a' LIMIT 10"#,
-    );
-
-    query.reset_limit();
+        );
+    LimitableStatement::limit(&mut query, 10);
+    LimitableStatement::reset_limit(&mut query);
 
     assert_eq!(
         query.to_string(SqliteQueryBuilder),

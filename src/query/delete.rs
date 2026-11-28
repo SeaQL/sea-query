@@ -488,14 +488,12 @@ impl DeleteStatement {
 impl DeleteStatement {
     /// Limit number of deleted rows.
     pub fn limit(&mut self, limit: u64) -> &mut Self {
-        self.limit = Some(limit.into());
-        self
+        <Self as LimitableStatement>::limit(self, limit)
     }
 
     /// Reset the limit on a query, setting the value to `None`.
     pub fn reset_limit(&mut self) -> &mut Self {
-        self.limit = None;
-        self
+        <Self as LimitableStatement>::reset_limit(self)
     }
 }
 

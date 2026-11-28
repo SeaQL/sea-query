@@ -2941,18 +2941,6 @@ impl SelectStatement {
 }
 
 impl SelectStatement {
-    pub fn limit(&mut self, limit: u64) -> &mut Self {
-        self.limit = Some(limit.into());
-        self
-    }
-
-    pub fn reset_limit(&mut self) -> &mut Self {
-        self.limit = None;
-        self
-    }
-}
-
-impl LimitableStatement for SelectStatement {
     /// Limit the number of returned rows.
     ///
     /// # Examples
@@ -2979,6 +2967,17 @@ impl LimitableStatement for SelectStatement {
     ///     r#"SELECT "aspect" FROM "glyph" LIMIT 10"#
     /// );
     /// ```
+    pub fn limit(&mut self, limit: u64) -> &mut Self {
+        <Self as LimitableStatement>::limit(self, limit)
+    }
+
+    /// Reset the limit on a query, setting the value to `None`.
+    pub fn reset_limit(&mut self) -> &mut Self {
+        <Self as LimitableStatement>::reset_limit(self)
+    }
+}
+
+impl LimitableStatement for SelectStatement {
     fn limit(&mut self, limit: u64) -> &mut Self {
         self.limit = Some(limit.into());
         self
