@@ -1022,6 +1022,17 @@ impl std::fmt::Display for Value {
 pub trait ValueType: Sized {
     fn try_from(v: Value) -> Result<Self, ValueTypeErr>;
 
+    fn try_from_nullable(v: Value) -> Result<Option<Self>, ValueTypeErr>
+    where
+        Self: Nullable,
+    {
+        if v == Self::null() {
+            Ok(None)
+        } else {
+            Self::try_from(v).map(Some)
+        }
+    }
+
     fn unwrap(v: Value) -> Self {
         Self::try_from(v).unwrap()
     }
@@ -1050,11 +1061,7 @@ where
     T: ValueType + Nullable,
 {
     fn try_from(v: Value) -> Result<Self, ValueTypeErr> {
-        if v == T::null() {
-            Ok(None)
-        } else {
-            Ok(Some(T::try_from(v)?))
-        }
+        T::try_from_nullable(v)
     }
 
     fn is_option() -> bool {
@@ -1156,6 +1163,13 @@ impl ValueType for Enum {
 
 macro_rules! type_to_value {
     ( $type: ty, $name: ident, $col_type: expr ) => {
+        type_to_value!($type, $name, $col_type; $name);
+    };
+    ( $type: ty, $name: ident, $col_type: expr, integer ) => {
+        type_to_value!($type, $name, $col_type;
+            TinyInt, SmallInt, Int, BigInt, TinyUnsigned, SmallUnsigned, Unsigned, BigUnsigned);
+    };
+    ( $type: ty, $name: ident, $col_type: expr; $( $source: ident ),+ ) => {
         impl From<$type> for Value {
             fn from(x: $type) -> Value {
                 Value::$name(Some(x))
@@ -1170,8 +1184,14 @@ macro_rules! type_to_value {
 
         impl ValueType for $type {
             fn try_from(v: Value) -> Result<Self, ValueTypeErr> {
+                Self::try_from_nullable(v)?.ok_or(ValueTypeErr)
+            }
+
+            fn try_from_nullable(v: Value) -> Result<Option<Self>, ValueTypeErr> {
                 match v {
-                    Value::$name(Some(x)) => Ok(x),
+                    $(Value::$source(x) => x.map(<Self as TryFrom<_>>::try_from)
+                        .transpose()
+                        .map_err(|_| ValueTypeErr),)+
                     _ => Err(ValueTypeErr),
                 }
             }
@@ -1196,14 +1216,14 @@ macro_rules! type_to_value {
 use type_to_value;
 
 type_to_value!(bool, Bool, Boolean);
-type_to_value!(i8, TinyInt, TinyInteger);
-type_to_value!(i16, SmallInt, SmallInteger);
-type_to_value!(i32, Int, Integer);
-type_to_value!(i64, BigInt, BigInteger);
-type_to_value!(u8, TinyUnsigned, TinyUnsigned);
-type_to_value!(u16, SmallUnsigned, SmallUnsigned);
-type_to_value!(u32, Unsigned, Unsigned);
-type_to_value!(u64, BigUnsigned, BigUnsigned);
+type_to_value!(i8, TinyInt, TinyInteger, integer);
+type_to_value!(i16, SmallInt, SmallInteger, integer);
+type_to_value!(i32, Int, Integer, integer);
+type_to_value!(i64, BigInt, BigInteger, integer);
+type_to_value!(u8, TinyUnsigned, TinyUnsigned, integer);
+type_to_value!(u16, SmallUnsigned, SmallUnsigned, integer);
+type_to_value!(u32, Unsigned, Unsigned, integer);
+type_to_value!(u64, BigUnsigned, BigUnsigned, integer);
 type_to_value!(f32, Float, Float);
 type_to_value!(f64, Double, Double);
 type_to_value!(char, Char, Char(None));
