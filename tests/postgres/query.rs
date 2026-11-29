@@ -2638,3 +2638,33 @@ fn select_audit_subquery_in_aggregate_order_by() {
         [Glyph::Table.into_iden(), Char::Table.into_iden()]
     );
 }
+
+#[test]
+fn offset_works() {
+    let mut query = Query::select();
+    query.column(Asterisk)
+        .from(Char::Table);
+
+    OffsetableStatement::offset(&mut query, 10);
+
+    assert_eq!(
+        query.to_string(PostgresQueryBuilder),
+        r#"SELECT * FROM "character" OFFSET 10"#
+    );
+}
+
+#[test]
+fn reset_offset_works() {
+
+    let mut query = Query::select();
+    query.column(Asterisk)
+        .from(Char::Table);
+
+    OffsetableStatement::offset(&mut query, 10);
+    OffsetableStatement::reset_offset(&mut query);
+
+    assert_eq!(
+        query.to_string(PostgresQueryBuilder),
+        r#"SELECT * FROM "character""#
+    );
+}
