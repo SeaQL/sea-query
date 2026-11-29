@@ -2939,14 +2939,40 @@ impl SelectStatement {
 }
 
 impl SelectStatement {
+    /// Offset number of returned rows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sea_query::{tests_cfg::*, *};
+    ///
+    /// let query = Query::select()
+    ///     .column(Glyph::Aspect)
+    ///     .from(Glyph::Table)
+    ///     .limit(10)
+    ///     .offset(10)
+    ///     .to_owned();
+    ///
+    /// assert_eq!(
+    ///     query.to_string(MysqlQueryBuilder),
+    ///     r#"SELECT `aspect` FROM `glyph` LIMIT 10 OFFSET 10"#
+    /// );
+    /// assert_eq!(
+    ///     query.to_string(PostgresQueryBuilder),
+    ///     r#"SELECT "aspect" FROM "glyph" LIMIT 10 OFFSET 10"#
+    /// );
+    /// assert_eq!(
+    ///     query.to_string(SqliteQueryBuilder),
+    ///     r#"SELECT "aspect" FROM "glyph" LIMIT 10 OFFSET 10"#
+    /// );
+    /// ```
     pub fn offset(&mut self, offset: u64) -> &mut Self {
-        self.offset = Some(offset.into());
-        self
+        <Self as OffsetableStatement>::offset(self, offset)
     }
 
+    /// Reset the offset from `Some` quantity to `None`.
     pub fn reset_offset(&mut self) -> &mut Self {
-        self.offset = None;
-        self
+        <Self as OffsetableStatement>::reset_offset(self)
     }
 }
 

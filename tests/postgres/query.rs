@@ -2641,11 +2641,11 @@ fn select_audit_subquery_in_aggregate_order_by() {
 
 #[test]
 fn offset_works() {
-    let query = Query::select()
-        .column(Asterisk)
-        .from(Char::Table)
-        .offset(10)
-        .to_owned();
+    let mut query = Query::select();
+    query.column(Asterisk)
+        .from(Char::Table);
+
+    OffsetableStatement::offset(&mut query, 10);
 
     assert_eq!(
         query.to_string(PostgresQueryBuilder),
@@ -2655,18 +2655,13 @@ fn offset_works() {
 
 #[test]
 fn reset_offset_works() {
-    let mut query = Query::select()
-        .column(Asterisk)
-        .from(Char::Table)
-        .offset(10)
-        .to_owned();
 
-    assert_eq!(
-        query.to_string(PostgresQueryBuilder),
-        r#"SELECT * FROM "character" OFFSET 10"#
-    );
+    let mut query = Query::select();
+    query.column(Asterisk)
+        .from(Char::Table);
 
-    query.reset_offset();
+    OffsetableStatement::offset(&mut query, 10);
+    OffsetableStatement::reset_offset(&mut query);
 
     assert_eq!(
         query.to_string(PostgresQueryBuilder),
