@@ -1022,6 +1022,17 @@ impl std::fmt::Display for Value {
 pub trait ValueType: Sized {
     fn try_from(v: Value) -> Result<Self, ValueTypeErr>;
 
+    fn try_from_nullable(v: Value) -> Result<Option<Self>, ValueTypeErr>
+    where
+        Self: Nullable,
+    {
+        if v == Self::null() {
+            Ok(None)
+        } else {
+            Self::try_from(v).map(Some)
+        }
+    }
+
     fn unwrap(v: Value) -> Self {
         Self::try_from(v).unwrap()
     }
@@ -1050,11 +1061,7 @@ where
     T: ValueType + Nullable,
 {
     fn try_from(v: Value) -> Result<Self, ValueTypeErr> {
-        if v == T::null() {
-            Ok(None)
-        } else {
-            Ok(Some(T::try_from(v)?))
-        }
+        T::try_from_nullable(v)
     }
 
     fn is_option() -> bool {
@@ -1156,6 +1163,13 @@ impl ValueType for Enum {
 
 macro_rules! type_to_value {
     ( $type: ty, $name: ident, $col_type: expr ) => {
+        type_to_value!($type, $name, $col_type; $name);
+    };
+    ( $type: ty, $name: ident, $col_type: expr, integer ) => {
+        type_to_value!($type, $name, $col_type;
+            TinyInt, SmallInt, Int, BigInt, TinyUnsigned, SmallUnsigned, Unsigned, BigUnsigned);
+    };
+    ( $type: ty, $name: ident, $col_type: expr; $( $source: ident ),+ ) => {
         impl From<$type> for Value {
             fn from(x: $type) -> Value {
                 Value::$name(Some(x))
@@ -1170,8 +1184,14 @@ macro_rules! type_to_value {
 
         impl ValueType for $type {
             fn try_from(v: Value) -> Result<Self, ValueTypeErr> {
+                Self::try_from_nullable(v)?.ok_or(ValueTypeErr)
+            }
+
+            fn try_from_nullable(v: Value) -> Result<Option<Self>, ValueTypeErr> {
                 match v {
-                    Value::$name(Some(x)) => Ok(x),
+                    $(Value::$source(x) => x.map(<Self as TryFrom<_>>::try_from)
+                        .transpose()
+                        .map_err(|_| ValueTypeErr),)+
                     _ => Err(ValueTypeErr),
                 }
             }
@@ -1195,86 +1215,15 @@ macro_rules! type_to_value {
 #[allow(unused_imports)]
 use type_to_value;
 
-/// Same as [`type_to_value!`], but produces a more forgiving `try_from` for the
-/// integer types.
-///
-/// With `type_to_value!` a value can only be read back from its own variant, so
-/// reading an `i32` out of a `Value::BigInt` fails. That is a problem for backends
-/// built on a database with a single integer width: Spanner, for example, only
-/// has `INT64`, so its proxy backend can only ever hand back `Value::BigInt`, and
-/// an `i32` field becomes unreadable.
-///
-/// Here `try_from` accepts any integer variant and converts it with the standard
-/// library's checked `TryFrom`. If the value does not fit the target type (or it
-/// is NULL) the result is still `ValueTypeErr`, so nothing is truncated silently.
-/// Everything else the macro generates is identical to `type_to_value!`.
-macro_rules! int_type_to_value {
-    ( $type: ty, $name: ident, $col_type: expr ) => {
-        impl From<$type> for Value {
-            fn from(x: $type) -> Value {
-                Value::$name(Some(x))
-            }
-        }
-
-        impl Nullable for $type {
-            fn null() -> Value {
-                Value::$name(None)
-            }
-        }
-
-        impl ValueType for $type {
-            fn try_from(v: Value) -> Result<Self, ValueTypeErr> {
-                // `$type` now has two `try_from`s in scope: `TryFrom`'s and the
-                // one from the `ValueType` impl just below. Name `TryFrom`
-                // explicitly so the call is not ambiguous.
-                let converted: Option<$type> = match v {
-                    Value::TinyInt(x) => x.and_then(|n| <$type as TryFrom<_>>::try_from(n).ok()),
-                    Value::SmallInt(x) => x.and_then(|n| <$type as TryFrom<_>>::try_from(n).ok()),
-                    Value::Int(x) => x.and_then(|n| <$type as TryFrom<_>>::try_from(n).ok()),
-                    Value::BigInt(x) => x.and_then(|n| <$type as TryFrom<_>>::try_from(n).ok()),
-                    Value::TinyUnsigned(x) => {
-                        x.and_then(|n| <$type as TryFrom<_>>::try_from(n).ok())
-                    }
-                    Value::SmallUnsigned(x) => {
-                        x.and_then(|n| <$type as TryFrom<_>>::try_from(n).ok())
-                    }
-                    Value::Unsigned(x) => x.and_then(|n| <$type as TryFrom<_>>::try_from(n).ok()),
-                    Value::BigUnsigned(x) => {
-                        x.and_then(|n| <$type as TryFrom<_>>::try_from(n).ok())
-                    }
-                    _ => return Err(ValueTypeErr),
-                };
-                converted.ok_or(ValueTypeErr)
-            }
-
-            fn type_name() -> String {
-                stringify!($type).to_owned()
-            }
-
-            fn array_type() -> ArrayType {
-                ArrayType::$name
-            }
-
-            fn column_type() -> ColumnType {
-                use ColumnType::*;
-                $col_type
-            }
-        }
-    };
-}
-
-#[allow(unused_imports)]
-use int_type_to_value;
-
 type_to_value!(bool, Bool, Boolean);
-int_type_to_value!(i8, TinyInt, TinyInteger);
-int_type_to_value!(i16, SmallInt, SmallInteger);
-int_type_to_value!(i32, Int, Integer);
-int_type_to_value!(i64, BigInt, BigInteger);
-int_type_to_value!(u8, TinyUnsigned, TinyUnsigned);
-int_type_to_value!(u16, SmallUnsigned, SmallUnsigned);
-int_type_to_value!(u32, Unsigned, Unsigned);
-int_type_to_value!(u64, BigUnsigned, BigUnsigned);
+type_to_value!(i8, TinyInt, TinyInteger, integer);
+type_to_value!(i16, SmallInt, SmallInteger, integer);
+type_to_value!(i32, Int, Integer, integer);
+type_to_value!(i64, BigInt, BigInteger, integer);
+type_to_value!(u8, TinyUnsigned, TinyUnsigned, integer);
+type_to_value!(u16, SmallUnsigned, SmallUnsigned, integer);
+type_to_value!(u32, Unsigned, Unsigned, integer);
+type_to_value!(u64, BigUnsigned, BigUnsigned, integer);
 type_to_value!(f32, Float, Float);
 type_to_value!(f64, Double, Double);
 type_to_value!(char, Char, Char(None));

@@ -78,7 +78,6 @@ fn test_value() {
 fn integer_value_type_is_lenient_and_checked() {
     use crate::{Value, ValueType};
 
-    // An integer reads back from any integer variant, not only its own.
     assert_eq!(
         <i32 as ValueType>::try_from(Value::BigInt(Some(123))).unwrap(),
         123
@@ -92,14 +91,52 @@ fn integer_value_type_is_lenient_and_checked() {
         7
     );
 
-    // A value that does not fit the target type fails instead of being truncated.
     assert!(<i32 as ValueType>::try_from(Value::BigInt(Some(i64::MAX))).is_err());
     assert!(<u32 as ValueType>::try_from(Value::Int(Some(-1))).is_err());
-
-    // NULL still fails, the same as before.
     assert!(<i32 as ValueType>::try_from(Value::Int(None)).is_err());
-
     assert!(<i32 as ValueType>::try_from(Value::String(None)).is_err());
+}
+
+#[test]
+fn nullable_integer_accepts_only_integer_nulls() {
+    for null in [
+        Value::TinyInt(None),
+        Value::SmallInt(None),
+        Value::Int(None),
+        Value::BigInt(None),
+        Value::TinyUnsigned(None),
+        Value::SmallUnsigned(None),
+        Value::Unsigned(None),
+        Value::BigUnsigned(None),
+    ] {
+        assert_eq!(null.unwrap::<Option<i32>>(), None);
+    }
+    assert_eq!(Value::Int(None).unwrap::<Option<u64>>(), None);
+    assert!(<i32 as ValueType>::try_from(Value::BigInt(None)).is_err());
+    assert!(<Option<i32> as ValueType>::try_from(Value::Double(None)).is_err());
+    assert!(<Option<String> as ValueType>::try_from(Value::BigInt(None)).is_err());
+}
+
+#[test]
+fn nullable_i32_checks_both_bigint_bounds() {
+    for bound in [i32::MIN, i32::MAX] {
+        let value = Value::BigInt(Some(i64::from(bound)));
+        assert_eq!(value.unwrap::<Option<i32>>(), Some(bound));
+    }
+    for outside in [i64::from(i32::MIN) - 1, i64::from(i32::MAX) + 1] {
+        assert!(<Option<i32> as ValueType>::try_from(Value::BigInt(Some(outside))).is_err());
+    }
+}
+
+#[test]
+fn signed_unsigned_64_bit_boundaries() {
+    assert_eq!(Value::BigInt(Some(0)).unwrap::<Option<u64>>(), Some(0));
+    assert!(<Option<u64> as ValueType>::try_from(Value::BigInt(Some(-1))).is_err());
+
+    let max = i64::MAX as u64;
+    assert_eq!(Value::BigUnsigned(Some(max)).unwrap::<i64>(), i64::MAX);
+    assert!(<i64 as ValueType>::try_from(Value::BigUnsigned(Some(max + 1))).is_err());
+    assert_eq!(Value::BigUnsigned(Some(u64::MAX)).unwrap::<u64>(), u64::MAX);
 }
 
 #[test]
