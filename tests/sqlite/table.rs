@@ -535,10 +535,9 @@ fn drop_1() {
     assert_eq!(
         Table::drop()
             .table(Glyph::Table)
-            .table(Char::Table)
             .cascade()
             .to_string(SqliteQueryBuilder),
-        r#"DROP TABLE "glyph", "character""#
+        r#"DROP TABLE "glyph""#
     );
 }
 
@@ -547,10 +546,9 @@ fn drop_with_schemas() {
     assert_eq!(
         Table::drop()
             .table(("schema1", Glyph::Table))
-            .table(("schema2", Char::Table))
             .cascade()
             .to_string(SqliteQueryBuilder),
-        r#"DROP TABLE "schema1"."glyph", "schema2"."character""#
+        r#"DROP TABLE "schema1"."glyph""#
     );
 }
 
@@ -762,5 +760,14 @@ fn drop_constraint_if_exists_not_supported() {
     Table::alter()
         .table(Font::Table)
         .drop_constraint_if_exists("blah")
+        .to_string(SqliteQueryBuilder);
+}
+
+#[test]
+#[should_panic(expected = "Sqlite does not support dropping multiple tables in one statement")]
+fn drop_multiple_tables_not_supported() {
+    let _ = Table::drop()
+        .table(Glyph::Table)
+        .table(Char::Table)
         .to_string(SqliteQueryBuilder);
 }

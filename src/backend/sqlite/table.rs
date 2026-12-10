@@ -21,6 +21,22 @@ impl TableBuilder for SqliteQueryBuilder {
         " AUTOINCREMENT"
     }
 
+    fn prepare_table_drop_statement(&self, drop: &TableDropStatement, sql: &mut impl SqlWriter) {
+        if drop.tables.len() > 1 {
+            panic!("Sqlite does not support dropping multiple tables in one statement");
+        }
+
+        sql.write_str("DROP TABLE ").unwrap();
+
+        if drop.if_exists {
+            sql.write_str("IF EXISTS ").unwrap();
+        }
+
+        for table in drop.tables.iter() {
+            self.prepare_table_ref_table_stmt(table, sql);
+        }
+    }
+
     fn prepare_table_drop_opt(&self, _drop_opt: &TableDropOpt, _sql: &mut impl SqlWriter) {
         // Sqlite does not support table drop options
     }
