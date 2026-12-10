@@ -94,6 +94,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Fix PostgreSQL `ILIKE` and `NOT ILIKE` parentheses, which also broke `ESCAPE` (#776).
 - Fix SQL literal rendering for non-ASCII `char` values, which could panic or render the wrong character (#1064).
 - Fix `#[enum_def]` on fields using raw identifiers such as `r#type`: the variant is now `Type` and the column name `type`, instead of `RType` and `r#type` (#793).
+- Fix `#[derive(Iden)]`, `#[derive(IdenStatic)]` and `#[enum_def]` for raw identifiers on enum variants, unit structs and struct names: `r#type` now maps to `type` instead of `r_type` (#793).
 
 ## 1.0.2 - 2026-08-12
 
