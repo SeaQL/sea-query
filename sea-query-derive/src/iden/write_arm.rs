@@ -4,6 +4,7 @@ use std::marker::PhantomData;
 use heck::ToSnakeCase;
 use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, TokenStreamExt, quote};
+use syn::ext::IdentExt;
 use syn::{Error, Fields, FieldsNamed, Ident, Variant};
 
 use super::{
@@ -160,7 +161,7 @@ where
         if self.ident == "Table" {
             self.table_name.to_owned()
         } else {
-            self.ident.to_string().to_snake_case()
+            self.ident.unraw().to_string().to_snake_case()
         }
     }
 
