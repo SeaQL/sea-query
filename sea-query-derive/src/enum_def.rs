@@ -49,7 +49,7 @@ pub fn expand(args: TokenStream, input: TokenStream) -> TokenStream {
 
     let table_name = Ident::new(
         args.table_name
-            .unwrap_or_else(|| input.ident.to_string().to_snake_case())
+            .unwrap_or_else(|| input.ident.unraw().to_string().to_snake_case())
             .as_str(),
         input.ident.span(),
     );
