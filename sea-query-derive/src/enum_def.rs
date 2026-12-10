@@ -2,6 +2,7 @@ use darling::FromMeta;
 use heck::{ToPascalCase, ToSnakeCase};
 use proc_macro::{self, TokenStream};
 use quote::quote_spanned;
+use syn::ext::IdentExt;
 use syn::{Data, DataStruct, DeriveInput, Fields, Ident, parse_macro_input, spanned::Spanned};
 
 use crate::iden::{GenEnumArgs, NamingHolder};
@@ -37,17 +38,19 @@ pub fn expand(args: TokenStream, input: TokenStream) -> TokenStream {
     let field_names: Vec<NamingHolder> = fields
         .iter()
         .map(|field| {
-            let ident = field.ident.as_ref().unwrap();
+            // AI-generated:
+            // Strip the `r#` of raw identifiers, so `r#type` maps to `Type` / "type".
+            let ident = field.ident.as_ref().unwrap().unraw();
             NamingHolder {
-                default: ident.clone(),
                 pascal: Ident::new(ident.to_string().to_pascal_case().as_str(), ident.span()),
+                default: ident,
             }
         })
         .collect();
 
     let table_name = Ident::new(
         args.table_name
-            .unwrap_or_else(|| input.ident.to_string().to_snake_case())
+            .unwrap_or_else(|| input.ident.unraw().to_string().to_snake_case())
             .as_str(),
         input.ident.span(),
     );
