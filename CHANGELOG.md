@@ -93,6 +93,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Fix PostgreSQL index columns rendering the operator class after `ASC` / `DESC`; it now comes first, as in `col opclass DESC` (#1128).
 - Fix PostgreSQL `ILIKE` and `NOT ILIKE` parentheses, which also broke `ESCAPE` (#776).
 - Fix SQL literal rendering for non-ASCII `char` values, which could panic or render the wrong character (#1064).
+<!-- AI-generated: -->
 - Fix `#[enum_def]` on fields using raw identifiers such as `r#type`: the variant is now `Type` and the column name `type`, instead of `RType` and `r#type` (#793).
 - Fix `#[derive(Iden)]`, `#[derive(IdenStatic)]` and `#[enum_def]` for raw identifiers on enum variants, unit structs and struct names: `r#type` now maps to `type` instead of `r_type` (#793).
 

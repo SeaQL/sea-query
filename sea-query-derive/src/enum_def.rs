@@ -38,6 +38,7 @@ pub fn expand(args: TokenStream, input: TokenStream) -> TokenStream {
     let field_names: Vec<NamingHolder> = fields
         .iter()
         .map(|field| {
+            // AI-generated:
             // Strip the `r#` of raw identifiers, so `r#type` maps to `Type` / "type".
             let ident = field.ident.as_ref().unwrap().unraw();
             NamingHolder {
