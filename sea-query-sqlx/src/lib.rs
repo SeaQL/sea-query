@@ -11,6 +11,13 @@
 //!
 //! [1]: ../sqlx/fn.query_with.html
 
+// AI-generated:
+// Same pick as `sea_query::prelude::jiff`: jiff 1 wins when both features are enabled.
+#[cfg(all(feature = "with-jiff-0_2", not(feature = "with-jiff-1")))]
+extern crate jiff_sqlx_0_2 as jiff_sqlx;
+#[cfg(feature = "with-jiff-1")]
+extern crate jiff_sqlx_1 as jiff_sqlx;
+
 #[cfg(feature = "sqlx-any")]
 mod sqlx_any;
 #[cfg(feature = "sqlx-mysql")]

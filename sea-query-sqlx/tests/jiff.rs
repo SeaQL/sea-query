@@ -9,18 +9,10 @@ async fn sqlite_binds_jiff_dates() {
     use sqlx::sqlite::SqliteArguments;
 
     let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
-    let values: Vec<(Value, &str)> = vec![
-        #[cfg(feature = "with-jiff-0_2")]
-        (
-            sea_query::prelude::jiff::civil::date(2024, 2, 29).into(),
-            "2024-02-29",
-        ),
-        #[cfg(feature = "with-jiff-1")]
-        (
-            sea_query::prelude::jiff_1::civil::date(2023, 3, 1).into(),
-            "2023-03-01",
-        ),
-    ];
+    let values: Vec<(Value, &str)> = vec![(
+        sea_query::prelude::jiff::civil::date(2024, 2, 29).into(),
+        "2024-02-29",
+    )];
     for (value, expected) in values {
         let args = SqliteArguments::try_from(SqlxValues(Values(vec![value]))).unwrap();
         let result: String = sqlx::query_scalar_with("SELECT ?", args)
@@ -33,7 +25,7 @@ async fn sqlite_binds_jiff_dates() {
 
 #[cfg(all(
     feature = "sqlx-postgres",
-    feature = "with-jiff-0_2",
+    any(feature = "with-jiff-0_2", feature = "with-jiff-1"),
     feature = "postgres-array"
 ))]
 #[test]
@@ -53,7 +45,10 @@ fn postgres_jiff_arrays_reject_invalid_elements() {
     ));
 }
 
-#[cfg(all(feature = "sqlx-mysql", feature = "with-jiff"))]
+#[cfg(all(
+    feature = "sqlx-mysql",
+    any(feature = "with-jiff-0_2", feature = "with-jiff-1")
+))]
 #[test]
 fn mysql_rejects_jiff_arguments() {
     use sea_query::{Value, Values, prelude::jiff};
