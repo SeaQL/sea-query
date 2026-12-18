@@ -60,7 +60,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   MySQL does not support Jiff values. Binding them causes a runtime error.
 - Support Jiff 1.0 via `with-jiff-1` (#1148).
   The existing `with-jiff` feature now forwards to the new `with-jiff-0_2` feature.
-  Both Jiff versions can be enabled together.
+  <!-- AI-generated: -->
+  `with-jiff-1` uses the same names as `with-jiff`: `Value::JiffDate`, `ArrayType::JiffDate`, `Value::jiff_date`, `sea_query::prelude::jiff` and so on.
+  The feature only picks which Jiff crate backs them. If both features are enabled, Jiff 1 is used.
+  sea_query_rusqlite binds Jiff values as text, the same format rusqlite uses for Jiff 0.2, so Jiff 1 works without a newer rusqlite.
+  sea_query_postgres encodes Jiff 1 values and arrays through `postgres-types` 0.2.15 `with-jiff-1`.
 - Use `From` instead of `Into` to implement the conversion from `CaseStatement` to `Expr`.
 - Allow `like`, `not_like`, `ilike`, and `not_ilike` to accept `Expr` and `FunctionCall` patterns (#1064).
 

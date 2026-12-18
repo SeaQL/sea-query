@@ -110,44 +110,24 @@ impl TryFrom<SqlxValues> for sqlx::sqlite::SqliteArguments {
                 Value::TimeDateTimeWithTimeZone(t) => {
                     args.add(t).map_err(IntoArgumentsError::Encode)?;
                 }
-                #[cfg(feature = "with-jiff-0_2")]
+                #[cfg(any(feature = "with-jiff-0_2", feature = "with-jiff-1"))]
                 Value::JiffDate(j) => {
-                    args.add(j.map(jiff_sqlx_0_2::Date::from))
+                    args.add(j.map(jiff_sqlx::Date::from))
                         .map_err(IntoArgumentsError::Encode)?;
                 }
-                #[cfg(feature = "with-jiff-0_2")]
+                #[cfg(any(feature = "with-jiff-0_2", feature = "with-jiff-1"))]
                 Value::JiffTime(j) => {
-                    args.add(j.map(jiff_sqlx_0_2::Time::from))
+                    args.add(j.map(jiff_sqlx::Time::from))
                         .map_err(IntoArgumentsError::Encode)?;
                 }
-                #[cfg(feature = "with-jiff-0_2")]
+                #[cfg(any(feature = "with-jiff-0_2", feature = "with-jiff-1"))]
                 Value::JiffDateTime(j) => {
-                    args.add(j.map(|j| jiff_sqlx_0_2::DateTime::from(*j)))
+                    args.add(j.map(|j| jiff_sqlx::DateTime::from(*j)))
                         .map_err(IntoArgumentsError::Encode)?;
                 }
-                #[cfg(feature = "with-jiff-0_2")]
+                #[cfg(any(feature = "with-jiff-0_2", feature = "with-jiff-1"))]
                 Value::JiffTimestamp(j) => {
-                    args.add(j.map(|j| jiff_sqlx_0_2::Timestamp::from(*j)))
-                        .map_err(IntoArgumentsError::Encode)?;
-                }
-                #[cfg(feature = "with-jiff-1")]
-                Value::Jiff1Date(j) => {
-                    args.add(j.map(jiff_sqlx_1::Date::from))
-                        .map_err(IntoArgumentsError::Encode)?;
-                }
-                #[cfg(feature = "with-jiff-1")]
-                Value::Jiff1Time(j) => {
-                    args.add(j.map(jiff_sqlx_1::Time::from))
-                        .map_err(IntoArgumentsError::Encode)?;
-                }
-                #[cfg(feature = "with-jiff-1")]
-                Value::Jiff1DateTime(j) => {
-                    args.add(j.map(|j| jiff_sqlx_1::DateTime::from(*j)))
-                        .map_err(IntoArgumentsError::Encode)?;
-                }
-                #[cfg(feature = "with-jiff-1")]
-                Value::Jiff1Timestamp(j) => {
-                    args.add(j.map(|j| jiff_sqlx_1::Timestamp::from(*j)))
+                    args.add(j.map(|j| jiff_sqlx::Timestamp::from(*j)))
                         .map_err(IntoArgumentsError::Encode)?;
                 }
                 #[cfg(feature = "with-uuid")]

@@ -7,12 +7,14 @@ pub use chrono::{self, DateTime, FixedOffset, Local, NaiveDate, NaiveDateTime, N
 #[cfg(feature = "with-time")]
 pub use time::{self, OffsetDateTime, PrimitiveDateTime};
 
-#[cfg(feature = "with-jiff-0_2")]
+#[cfg(any(feature = "with-jiff-0_2", feature = "with-jiff-1"))]
 pub use jiff::Timestamp;
-#[cfg(feature = "with-jiff-0_2")]
+#[cfg(all(feature = "with-jiff-0_2", not(feature = "with-jiff-1")))]
 pub use jiff_0_2 as jiff;
+// AI-generated:
+// with-jiff-1 wins when both are enabled: there is only one set of Jiff* variants
 #[cfg(feature = "with-jiff-1")]
-pub use jiff_1;
+pub use jiff_1 as jiff;
 
 #[cfg(feature = "with-rust_decimal")]
 pub use rust_decimal::{self, Decimal};
