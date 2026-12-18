@@ -114,21 +114,14 @@ impl ToSql for PostgresValue {
             Value::TimeDateTime(v) => v.to_sql(ty, out),
             #[cfg(feature = "with-time")]
             Value::TimeDateTimeWithTimeZone(v) => v.to_sql(ty, out),
-            #[cfg(all(feature = "with-jiff-0_2", not(feature = "with-jiff-1")))]
+            #[cfg(any(feature = "with-jiff-0_2", feature = "with-jiff-1"))]
             Value::JiffDate(v) => v.to_sql(ty, out),
-            #[cfg(all(feature = "with-jiff-0_2", not(feature = "with-jiff-1")))]
+            #[cfg(any(feature = "with-jiff-0_2", feature = "with-jiff-1"))]
             Value::JiffTime(v) => v.to_sql(ty, out),
-            #[cfg(all(feature = "with-jiff-0_2", not(feature = "with-jiff-1")))]
+            #[cfg(any(feature = "with-jiff-0_2", feature = "with-jiff-1"))]
             Value::JiffDateTime(v) => v.to_sql(ty, out),
-            #[cfg(all(feature = "with-jiff-0_2", not(feature = "with-jiff-1")))]
+            #[cfg(any(feature = "with-jiff-0_2", feature = "with-jiff-1"))]
             Value::JiffTimestamp(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-jiff-1")]
-            Value::JiffDate(_)
-            | Value::JiffTime(_)
-            | Value::JiffDateTime(_)
-            | Value::JiffTimestamp(_) => {
-                Err("postgres-types does not support encoding Jiff 1 values".into())
-            }
             #[cfg(feature = "with-rust_decimal")]
             Value::Decimal(v) => v.to_sql(ty, out),
             #[cfg(feature = "with-bigdecimal")]
@@ -151,14 +144,6 @@ impl ToSql for PostgresValue {
             }
             #[cfg(feature = "with-uuid")]
             Value::Uuid(v) => v.to_sql(ty, out),
-            #[cfg(all(feature = "postgres-array", feature = "with-jiff-1"))]
-            Value::Array(
-                ArrayType::JiffDate
-                | ArrayType::JiffTime
-                | ArrayType::JiffDateTime
-                | ArrayType::JiffTimestamp,
-                _,
-            ) => Err("postgres-types does not support encoding Jiff 1 arrays".into()),
             #[cfg(feature = "postgres-array")]
             Value::Array(_, Some(v)) => v
                 .iter()
