@@ -117,13 +117,16 @@ impl ToSql for RusqliteValue {
             Value::JiffDateTime(v) => v.to_sql(),
             #[cfg(feature = "with-jiff-0_2")]
             Value::JiffTimestamp(v) => v.to_sql(),
+            // AI-generated:
+            // rusqlite only implements ToSql for jiff 0.2, which writes `to_string()`; do the same for jiff 1.
             #[cfg(feature = "with-jiff-1")]
-            Value::Jiff1Date(_)
-            | Value::Jiff1Time(_)
-            | Value::Jiff1DateTime(_)
-            | Value::Jiff1Timestamp(_) => Err(rusqlite::Error::ToSqlConversionFailure(
-                "Jiff 1 values are not supported by rusqlite".into(),
-            )),
+            Value::Jiff1Date(v) => opt_string_to_sql!(v.as_ref().map(|v| v.to_string())),
+            #[cfg(feature = "with-jiff-1")]
+            Value::Jiff1Time(v) => opt_string_to_sql!(v.as_ref().map(|v| v.to_string())),
+            #[cfg(feature = "with-jiff-1")]
+            Value::Jiff1DateTime(v) => opt_string_to_sql!(v.as_ref().map(|v| v.to_string())),
+            #[cfg(feature = "with-jiff-1")]
+            Value::Jiff1Timestamp(v) => opt_string_to_sql!(v.as_ref().map(|v| v.to_string())),
             #[cfg(feature = "with-uuid")]
             Value::Uuid(v) => v.to_sql(),
             #[cfg(feature = "with-json")]

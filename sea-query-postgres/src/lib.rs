@@ -123,12 +123,13 @@ impl ToSql for PostgresValue {
             #[cfg(feature = "with-jiff-0_2")]
             Value::JiffTimestamp(v) => v.to_sql(ty, out),
             #[cfg(feature = "with-jiff-1")]
-            Value::Jiff1Date(_)
-            | Value::Jiff1Time(_)
-            | Value::Jiff1DateTime(_)
-            | Value::Jiff1Timestamp(_) => {
-                Err("postgres-types does not support encoding Jiff 1 values".into())
-            }
+            Value::Jiff1Date(v) => v.to_sql(ty, out),
+            #[cfg(feature = "with-jiff-1")]
+            Value::Jiff1Time(v) => v.to_sql(ty, out),
+            #[cfg(feature = "with-jiff-1")]
+            Value::Jiff1DateTime(v) => v.to_sql(ty, out),
+            #[cfg(feature = "with-jiff-1")]
+            Value::Jiff1Timestamp(v) => v.to_sql(ty, out),
             #[cfg(feature = "with-rust_decimal")]
             Value::Decimal(v) => v.to_sql(ty, out),
             #[cfg(feature = "with-bigdecimal")]
@@ -151,14 +152,6 @@ impl ToSql for PostgresValue {
             }
             #[cfg(feature = "with-uuid")]
             Value::Uuid(v) => v.to_sql(ty, out),
-            #[cfg(all(feature = "postgres-array", feature = "with-jiff-1"))]
-            Value::Array(
-                ArrayType::Jiff1Date
-                | ArrayType::Jiff1Time
-                | ArrayType::Jiff1DateTime
-                | ArrayType::Jiff1Timestamp,
-                _,
-            ) => Err("postgres-types does not support encoding Jiff 1 arrays".into()),
             #[cfg(feature = "postgres-array")]
             Value::Array(_, Some(v)) => v
                 .iter()

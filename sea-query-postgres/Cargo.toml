@@ -19,7 +19,7 @@ rust-version = "1.88.0"
 [dependencies]
 sea-query = { version = "1.0.0", path = "..", default-features = false, features = ["thread-safe", "backend-postgres"] }
 sea-query-postgres-types = { version = "0.1.1", path = "../sea-query-postgres-types", optional = true }
-postgres-types = { version = "0.2", default-features = false }
+postgres-types = { version = "0.2.15", default-features = false }
 pgvector = { version = "~0.4", default-features = false, optional = true }
 bytes = { version = "1", default-features = false }
 rust_decimal = { version = "1", default-features = false, optional = true }
@@ -38,7 +38,7 @@ with-uuid = ["postgres-types/with-uuid-1", "sea-query/with-uuid"]
 with-time = ["postgres-types/with-time-0_3", "sea-query/with-time"]
 with-jiff = ["with-jiff-0_2"]
 with-jiff-0_2 = ["postgres-types/with-jiff-0_2", "sea-query/with-jiff-0_2"]
-with-jiff-1 = ["sea-query/with-jiff-1"]
+with-jiff-1 = ["postgres-types/with-jiff-1", "sea-query/with-jiff-1"]
 postgres-array = ["postgres-types/array-impls", "sea-query/postgres-array"]
 postgres-vector = ["sea-query/postgres-vector", "pgvector/postgres"]
 postgres-range = ["sea-query/postgres-range", "sea-query-postgres-types/range", "sea-query-postgres-types/postgres-driver"]
