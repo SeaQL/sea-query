@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   Both Jiff versions can be enabled together.
   <!-- AI-generated: -->
   sea_query_rusqlite binds Jiff 1 values as text, the same format rusqlite uses for Jiff 0.2, so Jiff 1 works without a newer rusqlite.
+  sea_query_postgres encodes Jiff 1 values and arrays through `postgres-types` 0.2.15 `with-jiff-1`.
 - Use `From` instead of `Into` to implement the conversion from `CaseStatement` to `Expr`.
 - Allow `like`, `not_like`, `ilike`, and `not_ilike` to accept `Expr` and `FunctionCall` patterns (#1064).
 
