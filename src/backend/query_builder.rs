@@ -290,12 +290,26 @@ pub trait QueryBuilder:
 
     // Translate the LIMIT and OFFSET expression in [`SelectStatement`]
     fn prepare_select_limit_offset(&self, select: &SelectStatement, sql: &mut impl SqlWriter) {
-        if let Some(limit) = &select.limit {
+        self.prepare_select_limit_offset_parts(select.limit.as_ref(), select.offset.as_ref(), sql);
+    }
+
+    /// Renders LIMIT/OFFSET.
+    ///
+    /// Override this to provide a dialect-specific form (for example `TOP` or
+    /// `OFFSET ... FETCH NEXT`) without access to the private fields of
+    /// [`SelectStatement`].
+    fn prepare_select_limit_offset_parts(
+        &self,
+        limit: Option<&Value>,
+        offset: Option<&Value>,
+        sql: &mut impl SqlWriter,
+    ) {
+        if let Some(limit) = limit {
             sql.write_str(" LIMIT ").unwrap();
             self.prepare_value_ref(limit, sql);
         }
 
-        if let Some(offset) = &select.offset {
+        if let Some(offset) = offset {
             sql.write_str(" OFFSET ").unwrap();
             self.prepare_value_ref(offset, sql);
         }
@@ -2252,5 +2266,87 @@ mod tests {
         string.clear();
         PostgresQueryBuilder.prepare_value(Vec::<String>::new().into(), &mut string);
         assert_eq!(string, "'{}'");
+    }
+
+    #[test]
+    fn limit_and_offset_are_overridable() {
+        use crate::*;
+
+        struct TopLimitBuilder;
+
+        impl QuotedBuilder for TopLimitBuilder {
+            fn quote(&self) -> Quote {
+                PostgresQueryBuilder.quote()
+            }
+        }
+
+        impl EscapeBuilder for TopLimitBuilder {}
+
+        impl TableRefBuilder for TopLimitBuilder {}
+
+        impl PrecedenceDecider for TopLimitBuilder {
+            fn inner_expr_well_known_greater_precedence(
+                &self,
+                inner: &Expr,
+                outer_oper: &Oper,
+            ) -> bool {
+                PostgresQueryBuilder.inner_expr_well_known_greater_precedence(inner, outer_oper)
+            }
+        }
+
+        impl OperLeftAssocDecider for TopLimitBuilder {
+            fn well_known_left_associative(&self, op: &BinOper) -> bool {
+                PostgresQueryBuilder.well_known_left_associative(op)
+            }
+        }
+
+        impl QueryBuilder for TopLimitBuilder {
+            fn prepare_query_statement(&self, query: &SubQueryStatement, sql: &mut impl SqlWriter) {
+                PostgresQueryBuilder.prepare_query_statement(query, sql);
+            }
+
+            fn prepare_select_into(&self, into_table: &SelectInto, sql: &mut impl SqlWriter) {
+                PostgresQueryBuilder.prepare_select_into(into_table, sql);
+            }
+
+            fn prepare_explain_statement(
+                &self,
+                explain: &ExplainStatement,
+                sql: &mut impl SqlWriter,
+            ) {
+                PostgresQueryBuilder.prepare_explain_statement(explain, sql);
+            }
+
+            fn prepare_value(&self, value: Value, sql: &mut impl SqlWriter) {
+                PostgresQueryBuilder.prepare_value(value, sql);
+            }
+
+            fn prepare_select_limit_offset_parts(
+                &self,
+                limit: Option<&Value>,
+                offset: Option<&Value>,
+                sql: &mut impl SqlWriter,
+            ) {
+                if let Some(limit) = limit {
+                    sql.write_str(" TOP ").unwrap();
+                    self.prepare_value_ref(limit, sql);
+                }
+                if let Some(offset) = offset {
+                    sql.write_str(" OFFSET ").unwrap();
+                    self.prepare_value_ref(offset, sql);
+                }
+            }
+        }
+
+        let query = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("items"))
+            .limit(10)
+            .offset(5)
+            .to_owned();
+        let (sql, _) = query.build(TopLimitBuilder);
+
+        assert!(sql.contains("TOP ?"), "{sql}");
+        assert!(sql.contains("OFFSET ?"), "{sql}");
     }
 }
