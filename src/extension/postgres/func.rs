@@ -46,6 +46,7 @@ pub enum PgFunc {
     TryAdvisoryXactLock,
     TryAdvisoryXactLockShared,
     SetConfig,
+    UUIDv7,
 }
 
 impl From<PgFunc> for Func {
@@ -1028,5 +1029,37 @@ impl PgFunc {
         is_local: bool,
     ) -> FunctionCall {
         FunctionCall::new(PgFunc::SetConfig).args([name.into(), value.into(), is_local.into()])
+    }
+
+    /// Call `UUIDV7` function. Postgres 18+ only.
+    ///
+    /// The optional parameter `shift` will shift the computed timestamp by the given interval.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sea_query::{tests_cfg::*, *};
+    ///
+    /// let query = Query::select().expr(PgFunc::uuidv7(None)).to_owned();
+    ///
+    /// assert_eq!(
+    ///     query.to_string(PostgresQueryBuilder),
+    ///     r#"SELECT UUIDV7()"#
+    /// );
+    ///
+    /// let query_with_shift = Query::select()
+    ///     .expr(PgFunc::uuidv7(Some(Expr::cust("INTERVAL '1 hour'"))))
+    ///     .to_owned();
+    ///
+    /// assert_eq!(
+    ///     query_with_shift.to_string(PostgresQueryBuilder),
+    ///     r#"SELECT UUIDV7(INTERVAL '1 hour')"#
+    /// );
+    /// ```
+    pub fn uuidv7(shift: Option<Expr>) -> FunctionCall {
+        match shift {
+            Some(shift_value) => FunctionCall::new(PgFunc::UUIDv7).arg(shift_value),
+            None => FunctionCall::new(PgFunc::UUIDv7),
+        }
     }
 }

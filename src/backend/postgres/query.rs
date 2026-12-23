@@ -327,6 +327,7 @@ impl QueryBuilder for PostgresQueryBuilder {
                     PgFunc::TryAdvisoryXactLock => "PG_TRY_ADVISORY_XACT_LOCK",
                     PgFunc::TryAdvisoryXactLockShared => "PG_TRY_ADVISORY_XACT_LOCK_SHARED",
                     PgFunc::SetConfig => "SET_CONFIG",
+                    PgFunc::UUIDv7 => "UUIDV7",
                 })
                 .unwrap(),
             Func::GroupConcat { .. } => sql.write_str("STRING_AGG").unwrap(),
