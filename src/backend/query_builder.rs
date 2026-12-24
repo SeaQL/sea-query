@@ -4,6 +4,16 @@ use crate::{expr::ExprView, utils::JoinWrite, *};
 
 const QUOTE: Quote = Quote(b'"', b'"');
 
+/// Identifies which row image an output clause refers to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OutputRow {
+    /// The row image after an insert or update takes effect.
+    New,
+    /// The row image before a delete or update takes effect.
+    Old,
+}
+
 pub(super) fn prepare_function_argument_list(
     query_builder: &impl QueryBuilder,
     func: &FunctionCall,
@@ -99,7 +109,7 @@ pub trait QueryBuilder:
             && insert.columns.is_empty()
             && insert.source.is_none()
         {
-            self.prepare_output(&insert.returning, sql);
+            self.prepare_output_for(&insert.returning, OutputRow::New, sql);
             sql.write_str(" ").unwrap();
             let num_rows = insert.default_values.unwrap();
             self.insert_default_values(num_rows, sql);
@@ -119,7 +129,7 @@ pub trait QueryBuilder:
 
             sql.write_str(")").unwrap();
 
-            self.prepare_output(&insert.returning, sql);
+            self.prepare_output_for(&insert.returning, OutputRow::New, sql);
 
             if let Some(source) = &insert.source {
                 sql.write_str(" ").unwrap();
@@ -309,6 +319,8 @@ pub trait QueryBuilder:
 
         sql.write_str("UPDATE ").unwrap();
 
+        self.prepare_update_prefix(update, sql);
+
         if let Some(table) = &update.table {
             self.prepare_table_ref(table, sql);
         }
@@ -334,7 +346,7 @@ pub trait QueryBuilder:
 
         self.prepare_update_from(&update.from, sql);
 
-        self.prepare_output(&update.returning, sql);
+        self.prepare_output_for(&update.returning, OutputRow::New, sql);
 
         self.prepare_update_condition(&update.from, &update.r#where, sql);
 
@@ -344,6 +356,10 @@ pub trait QueryBuilder:
 
         self.prepare_returning(&update.returning, sql);
     }
+
+    #[doc(hidden)]
+    /// Hook called after `UPDATE` and before the table reference.
+    fn prepare_update_prefix(&self, _update: &UpdateStatement, _sql: &mut impl SqlWriter) {}
 
     fn prepare_update_join(&self, _: &[TableRef], _: &ConditionHolder, _: &mut impl SqlWriter) {
         // MySQL specific
@@ -419,12 +435,14 @@ pub trait QueryBuilder:
 
         sql.write_str("DELETE ").unwrap();
 
+        self.prepare_delete_prefix(delete, sql);
+
         if let Some(table) = &delete.table {
             sql.write_str("FROM ").unwrap();
             self.prepare_table_ref(table, sql);
         }
 
-        self.prepare_output(&delete.returning, sql);
+        self.prepare_output_for(&delete.returning, OutputRow::Old, sql);
 
         self.prepare_condition(&delete.r#where, "WHERE", sql);
 
@@ -460,6 +478,10 @@ pub trait QueryBuilder:
             self.prepare_value_ref(limit, sql);
         }
     }
+
+    #[doc(hidden)]
+    /// Hook called after `DELETE` and before `FROM` or the table reference.
+    fn prepare_delete_prefix(&self, _delete: &DeleteStatement, _sql: &mut impl SqlWriter) {}
 
     /// Translate [`Expr`] into SQL statement.
     fn prepare_expr(&self, simple_expr: &Expr, sql: &mut impl SqlWriter) {
@@ -1662,6 +1684,17 @@ pub trait QueryBuilder:
     fn prepare_output(&self, _returning: &Option<ReturningClause>, _sql: &mut impl SqlWriter) {}
 
     #[doc(hidden)]
+    /// Hook to insert "OUTPUT" expressions for a specific row image.
+    fn prepare_output_for(
+        &self,
+        returning: &Option<ReturningClause>,
+        _row: OutputRow,
+        sql: &mut impl SqlWriter,
+    ) {
+        self.prepare_output(returning, sql);
+    }
+
+    #[doc(hidden)]
     /// Hook to insert "RETURNING" statements.
     fn prepare_returning(&self, returning: &Option<ReturningClause>, sql: &mut impl SqlWriter) {
         if let Some(returning) = returning {
@@ -2391,5 +2424,127 @@ mod tests {
             Values(vec![5u64.into(), 10u64.into()]),
         );
         assert_eq!(query.build(OffsetFetchNext), expected);
+    }
+
+    #[test]
+    fn custom_query_builder_dml_extensions() {
+        use crate::*;
+
+        struct CustomDml;
+
+        impl OperLeftAssocDecider for CustomDml {
+            fn well_known_left_associative(&self, op: &BinOper) -> bool {
+                common_well_known_left_associative(op)
+            }
+        }
+        impl PrecedenceDecider for CustomDml {
+            fn inner_expr_well_known_greater_precedence(&self, inner: &Expr, op: &Oper) -> bool {
+                common_inner_expr_well_known_greater_precedence(inner, op)
+            }
+        }
+        impl QuotedBuilder for CustomDml {
+            fn quote(&self) -> Quote {
+                Quote(b'"', b'"')
+            }
+        }
+        impl EscapeBuilder for CustomDml {}
+        impl TableRefBuilder for CustomDml {}
+        impl QueryBuilder for CustomDml {
+            fn prepare_query_statement(&self, query: &SubQueryStatement, sql: &mut impl SqlWriter) {
+                query.prepare_statement(self, sql);
+            }
+            fn prepare_select_into(&self, _: &SelectInto, _: &mut impl SqlWriter) {}
+            fn prepare_explain_statement(&self, _: &ExplainStatement, _: &mut impl SqlWriter) {}
+            fn prepare_value(&self, value: Value, sql: &mut impl SqlWriter) {
+                sql.push_param(value, self);
+            }
+            fn prepare_output_for(
+                &self,
+                returning: &Option<ReturningClause>,
+                row: OutputRow,
+                sql: &mut impl SqlWriter,
+            ) {
+                if returning.is_some() {
+                    sql.write_str(" OUTPUT ").unwrap();
+                    sql.write_str(match row {
+                        OutputRow::New => "NEW",
+                        OutputRow::Old => "OLD",
+                    })
+                    .unwrap();
+                }
+            }
+            fn prepare_returning(&self, _: &Option<ReturningClause>, _: &mut impl SqlWriter) {}
+            fn prepare_update_prefix(&self, update: &UpdateStatement, sql: &mut impl SqlWriter) {
+                if let Some(limit) = update.get_limit() {
+                    sql.write_str("ROW_LIMIT(").unwrap();
+                    self.prepare_value_ref(limit, sql);
+                    sql.write_str(") ").unwrap();
+                }
+            }
+            fn prepare_update_limit(&self, _: &UpdateStatement, _: &mut impl SqlWriter) {}
+            fn prepare_delete_prefix(&self, delete: &DeleteStatement, sql: &mut impl SqlWriter) {
+                if let Some(limit) = delete.get_limit() {
+                    sql.write_str("ROW_LIMIT(").unwrap();
+                    self.prepare_value_ref(limit, sql);
+                    sql.write_str(") ").unwrap();
+                }
+            }
+            fn prepare_delete_limit(&self, _: &DeleteStatement, _: &mut impl SqlWriter) {}
+        }
+
+        let empty = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("items"))
+            .to_owned();
+        assert!(empty.get_orders().is_empty());
+
+        let select = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("items"))
+            .order_by(Alias::new("id"), Order::Asc)
+            .to_owned();
+        assert_eq!(select.get_orders().len(), 1);
+
+        let insert = Query::insert()
+            .into_table(Alias::new("items"))
+            .columns([Alias::new("id")])
+            .values_panic([Expr::val(1)])
+            .returning_all()
+            .to_owned();
+        assert_eq!(
+            insert.build(CustomDml),
+            (
+                r#"INSERT INTO "items" ("id") OUTPUT NEW VALUES (?)"#.to_owned(),
+                Values(vec![Value::Int(Some(1))]),
+            )
+        );
+
+        let update = Query::update()
+            .table(Alias::new("items"))
+            .value(Alias::new("active"), true)
+            .limit(5)
+            .returning_all()
+            .to_owned();
+        assert_eq!(
+            update.build(CustomDml),
+            (
+                r#"UPDATE ROW_LIMIT(?) "items" SET "active" = ? OUTPUT NEW"#.to_owned(),
+                Values(vec![Value::BigUnsigned(Some(5)), Value::Bool(Some(true))]),
+            )
+        );
+
+        let delete = Query::delete()
+            .from_table(Alias::new("items"))
+            .and_where(Expr::col(Alias::new("id")).eq(1))
+            .limit(5)
+            .returning_all()
+            .to_owned();
+        assert_eq!(
+            delete.build(CustomDml),
+            (
+                r#"DELETE ROW_LIMIT(?) FROM "items" OUTPUT OLD WHERE "id" = ?"#.to_owned(),
+                Values(vec![Value::BigUnsigned(Some(5)), Value::Int(Some(1))]),
+            )
+        );
     }
 }

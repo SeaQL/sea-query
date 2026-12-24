@@ -60,6 +60,30 @@ impl OnConflict {
         Default::default()
     }
 
+    // AI-generated:
+    /// Return the conflict target.
+    pub fn get_targets(&self) -> &OnConflictTarget {
+        &self.targets
+    }
+
+    // AI-generated:
+    /// Return the target filter condition.
+    pub fn get_target_where(&self) -> &ConditionHolder {
+        &self.target_where
+    }
+
+    // AI-generated:
+    /// Return the conflict action, if any.
+    pub fn get_action(&self) -> Option<&OnConflictAction> {
+        self.action.as_ref()
+    }
+
+    // AI-generated:
+    /// Return the action filter condition.
+    pub fn get_action_where(&self) -> &ConditionHolder {
+        &self.action_where
+    }
+
     /// Set ON CONFLICT target column
     pub fn column<C>(column: C) -> Self
     where
