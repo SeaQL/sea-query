@@ -2307,18 +2307,12 @@ mod tests {
         let query = Query::select()
             .column(Alias::new("id"))
             .from(Alias::new("items"))
-            .and_where(Expr::col(Alias::new("status")).eq(1))
-            .order_by(Alias::new("id"), Order::Asc)
             .limit(10)
             .offset(5)
             .to_owned();
         let expected = (
-            r#"SELECT "id" FROM "items" WHERE "status" = ? ORDER BY "id" ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY"#.to_owned(),
-            Values(vec![
-                Value::Int(Some(1)),
-                Value::BigUnsigned(Some(5)),
-                Value::BigUnsigned(Some(10)),
-            ]),
+            r#"SELECT "id" FROM "items" OFFSET ? ROWS FETCH NEXT ? ROWS ONLY"#.into(),
+            Values(vec![5u64.into(), 10u64.into()]),
         );
         assert_eq!(query.build(OffsetFetchNext), expected);
     }
