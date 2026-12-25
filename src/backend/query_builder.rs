@@ -2305,13 +2305,12 @@ mod tests {
         }
 
         let query = Query::select()
-            .column(Alias::new("id"))
-            .from(Alias::new("items"))
+            .expr(Expr::cust("1"))
             .limit(10)
             .offset(5)
             .to_owned();
         let expected = (
-            r#"SELECT "id" FROM "items" OFFSET ? ROWS FETCH NEXT ? ROWS ONLY"#.into(),
+            r#"SELECT 1 OFFSET ? ROWS FETCH NEXT ? ROWS ONLY"#.into(),
             Values(vec![5u64.into(), 10u64.into()]),
         );
         assert_eq!(query.build(OffsetFetchNext), expected);
