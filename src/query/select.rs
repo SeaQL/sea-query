@@ -2311,19 +2311,11 @@ impl SelectStatement {
     }
 
     /// Return the `LIMIT` value, if any.
-    ///
-    /// Custom [`QueryBuilder`] implementations can read this
-    /// value when overriding
-    /// [`QueryBuilder::prepare_select_limit_offset`].
     pub fn get_limit(&self) -> Option<&Value> {
         self.limit.as_ref()
     }
 
     /// Return the `OFFSET` value, if any.
-    ///
-    /// Custom [`QueryBuilder`] implementations can read this
-    /// value when overriding
-    /// [`QueryBuilder::prepare_select_limit_offset`].
     pub fn get_offset(&self) -> Option<&Value> {
         self.offset.as_ref()
     }
