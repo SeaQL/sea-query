@@ -2310,6 +2310,16 @@ impl SelectStatement {
         self
     }
 
+    /// Return the `LIMIT` value, if any.
+    pub fn get_limit(&self) -> Option<&Value> {
+        self.limit.as_ref()
+    }
+
+    /// Return the `OFFSET` value, if any.
+    pub fn get_offset(&self) -> Option<&Value> {
+        self.offset.as_ref()
+    }
+
     /// Row locking (if supported).
     ///
     /// # Examples

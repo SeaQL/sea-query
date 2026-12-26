@@ -290,12 +290,12 @@ pub trait QueryBuilder:
 
     // Translate the LIMIT and OFFSET expression in [`SelectStatement`]
     fn prepare_select_limit_offset(&self, select: &SelectStatement, sql: &mut impl SqlWriter) {
-        if let Some(limit) = &select.limit {
+        if let Some(limit) = select.get_limit() {
             sql.write_str(" LIMIT ").unwrap();
             self.prepare_value_ref(limit, sql);
         }
 
-        if let Some(offset) = &select.offset {
+        if let Some(offset) = select.get_offset() {
             sql.write_str(" OFFSET ").unwrap();
             self.prepare_value_ref(offset, sql);
         }
@@ -2252,5 +2252,67 @@ mod tests {
         string.clear();
         PostgresQueryBuilder.prepare_value(Vec::<String>::new().into(), &mut string);
         assert_eq!(string, "'{}'");
+    }
+
+    #[test]
+    fn select_limit_offset_can_be_customized() {
+        use crate::*;
+
+        struct OffsetFetchNext;
+
+        impl OperLeftAssocDecider for OffsetFetchNext {
+            fn well_known_left_associative(&self, op: &BinOper) -> bool {
+                common_well_known_left_associative(op)
+            }
+        }
+        impl PrecedenceDecider for OffsetFetchNext {
+            fn inner_expr_well_known_greater_precedence(&self, inner: &Expr, op: &Oper) -> bool {
+                common_inner_expr_well_known_greater_precedence(inner, op)
+            }
+        }
+        impl QuotedBuilder for OffsetFetchNext {
+            fn quote(&self) -> Quote {
+                Quote(b'"', b'"')
+            }
+        }
+        impl EscapeBuilder for OffsetFetchNext {}
+        impl TableRefBuilder for OffsetFetchNext {}
+        impl QueryBuilder for OffsetFetchNext {
+            fn prepare_query_statement(&self, query: &SubQueryStatement, sql: &mut impl SqlWriter) {
+                query.prepare_statement(self, sql);
+            }
+            fn prepare_select_into(&self, _: &SelectInto, _: &mut impl SqlWriter) {}
+            fn prepare_explain_statement(&self, _: &ExplainStatement, _: &mut impl SqlWriter) {}
+            fn prepare_value(&self, value: Value, sql: &mut impl SqlWriter) {
+                sql.push_param(value, self);
+            }
+            fn prepare_select_limit_offset(
+                &self,
+                select: &SelectStatement,
+                sql: &mut impl SqlWriter,
+            ) {
+                if let Some(offset) = select.get_offset() {
+                    sql.write_str(" OFFSET ").unwrap();
+                    self.prepare_value_ref(offset, sql);
+                    sql.write_str(" ROWS").unwrap();
+                }
+                if let Some(limit) = select.get_limit() {
+                    sql.write_str(" FETCH NEXT ").unwrap();
+                    self.prepare_value_ref(limit, sql);
+                    sql.write_str(" ROWS ONLY").unwrap();
+                }
+            }
+        }
+
+        let query = Query::select()
+            .expr(Expr::cust("1"))
+            .limit(10)
+            .offset(5)
+            .to_owned();
+        let expected = (
+            r#"SELECT 1 OFFSET ? ROWS FETCH NEXT ? ROWS ONLY"#.into(),
+            Values(vec![5u64.into(), 10u64.into()]),
+        );
+        assert_eq!(query.build(OffsetFetchNext), expected);
     }
 }
