@@ -51,6 +51,16 @@ impl TableRenameStatement {
             to_name: self.to_name.take(),
         }
     }
+
+    /// Return the source table name, if set.
+    pub fn get_from_name(&self) -> Option<&TableRef> {
+        self.from_name.as_ref()
+    }
+
+    /// Return the target table name, if set.
+    pub fn get_to_name(&self) -> Option<&TableRef> {
+        self.to_name.as_ref()
+    }
 }
 
 impl SchemaStatementBuilder for TableRenameStatement {
@@ -68,5 +78,27 @@ impl TableRenameStatement {
 
     pub fn to_string<T: SchemaBuilder>(&self, schema_builder: T) -> String {
         <Self as SchemaStatementBuilder>::to_string(self, schema_builder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Alias, Table};
+
+    #[test]
+    fn exposes_table_rename_state() {
+        let statement = Table::rename()
+            .table(Alias::new("old_items"), Alias::new("new_items"))
+            .to_owned();
+
+        assert_eq!(
+            statement.get_from_name(),
+            Some(&Alias::new("old_items").into_table_ref())
+        );
+        assert_eq!(
+            statement.get_to_name(),
+            Some(&Alias::new("new_items").into_table_ref())
+        );
     }
 }

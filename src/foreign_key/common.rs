@@ -123,6 +123,16 @@ impl TableForeignKey {
             .collect()
     }
 
+    /// Return the foreign key column identifiers.
+    pub fn get_column_idents(&self) -> &[DynIden] {
+        &self.columns
+    }
+
+    /// Return the referenced column identifiers.
+    pub fn get_ref_column_idents(&self) -> &[DynIden] {
+        &self.ref_columns
+    }
+
     pub fn get_on_delete(&self) -> Option<ForeignKeyAction> {
         self.on_delete
     }
@@ -141,5 +151,48 @@ impl TableForeignKey {
             on_delete: self.on_delete.take(),
             on_update: self.on_update.take(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Alias;
+
+    #[test]
+    fn exposes_table_foreign_key_state() {
+        let foreign_key = TableForeignKey::new()
+            .name("fk_items_parent")
+            .from_tbl(Alias::new("items"))
+            .from_col(Alias::new("parent_id"))
+            .to_tbl(Alias::new("parents"))
+            .to_col(Alias::new("id"))
+            .on_delete(ForeignKeyAction::Cascade)
+            .on_update(ForeignKeyAction::Restrict)
+            .to_owned();
+
+        assert_eq!(foreign_key.get_name(), Some("fk_items_parent"));
+        assert_eq!(
+            foreign_key.get_table(),
+            Some(&Alias::new("items").into_table_ref())
+        );
+        assert_eq!(
+            foreign_key.get_ref_table(),
+            Some(&Alias::new("parents").into_table_ref())
+        );
+        assert_eq!(foreign_key.get_columns(), vec!["parent_id".to_string()]);
+        assert_eq!(foreign_key.get_ref_columns(), vec!["id".to_string()]);
+        assert_eq!(foreign_key.get_column_idents().len(), 1);
+        assert_eq!(foreign_key.get_column_idents()[0].to_string(), "parent_id");
+        assert_eq!(foreign_key.get_ref_column_idents().len(), 1);
+        assert_eq!(foreign_key.get_ref_column_idents()[0].to_string(), "id");
+        assert!(matches!(
+            foreign_key.get_on_delete(),
+            Some(ForeignKeyAction::Cascade)
+        ));
+        assert!(matches!(
+            foreign_key.get_on_update(),
+            Some(ForeignKeyAction::Restrict)
+        ));
     }
 }

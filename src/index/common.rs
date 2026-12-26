@@ -120,6 +120,55 @@ pub enum IndexOrder {
     Desc,
 }
 
+impl IndexColumnTableColumn {
+    /// Return the column name.
+    pub fn get_name(&self) -> &DynIden {
+        &self.name
+    }
+
+    /// Return the column prefix length, if set.
+    pub fn get_prefix(&self) -> Option<u32> {
+        self.prefix
+    }
+
+    /// Return the sort order, if set.
+    pub fn get_order(&self) -> Option<&IndexOrder> {
+        self.order.as_ref()
+    }
+
+    /// Return the operator class, if set.
+    pub fn get_operator_class(&self) -> Option<&DynIden> {
+        self.operator_class.as_ref()
+    }
+
+    /// Return the NULL ordering, if set.
+    pub fn get_nulls(&self) -> Option<NullOrdering> {
+        self.nulls
+    }
+}
+
+impl IndexColumnExpr {
+    /// Return the index expression.
+    pub fn get_expr(&self) -> &Expr {
+        &self.expr
+    }
+
+    /// Return the sort order, if set.
+    pub fn get_order(&self) -> Option<&IndexOrder> {
+        self.order.as_ref()
+    }
+
+    /// Return the operator class, if set.
+    pub fn get_operator_class(&self) -> Option<&DynIden> {
+        self.operator_class.as_ref()
+    }
+
+    /// Return the NULL ordering, if set.
+    pub fn get_nulls(&self) -> Option<NullOrdering> {
+        self.nulls
+    }
+}
+
 pub trait IntoIndexColumn: Into<IndexColumn> {
     fn into_index_column(self) -> IndexColumn;
 }
@@ -269,10 +318,57 @@ impl TableIndex {
             .collect()
     }
 
+    /// Return the index columns.
+    pub fn get_columns(&self) -> &[IndexColumn] {
+        &self.columns
+    }
+
     pub fn take(&mut self) -> Self {
         Self {
             name: self.name.take(),
             columns: std::mem::take(&mut self.columns),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Alias;
+
+    #[test]
+    fn exposes_table_index_columns() {
+        let mut index = TableIndex::new();
+        let table_column = IndexColumn::from((Alias::new("status"), 16_u32, IndexOrder::Desc))
+            .nulls_first()
+            .with_operator_class(Alias::new("text_pattern_ops"));
+        let expr_column =
+            IndexColumn::from((Expr::col(Alias::new("name")), IndexOrder::Asc)).nulls_last();
+        index.name("idx_items").col(table_column).col(expr_column);
+
+        let columns = index.get_columns();
+        assert_eq!(columns.len(), 2);
+        match &columns[0] {
+            IndexColumn::TableColumn(column) => {
+                assert_eq!(column.get_name().to_string(), "status");
+                assert_eq!(column.get_prefix(), Some(16));
+                assert!(matches!(column.get_order(), Some(IndexOrder::Desc)));
+                assert_eq!(
+                    column.get_operator_class().map(ToString::to_string),
+                    Some("text_pattern_ops".to_string())
+                );
+                assert!(matches!(column.get_nulls(), Some(NullOrdering::First)));
+            }
+            column => panic!("unexpected column: {column:?}"),
+        }
+        match &columns[1] {
+            IndexColumn::Expr(column) => {
+                assert!(matches!(column.get_expr(), Expr::Column(_)));
+                assert!(matches!(column.get_order(), Some(IndexOrder::Asc)));
+                assert!(column.get_operator_class().is_none());
+                assert!(matches!(column.get_nulls(), Some(NullOrdering::Last)));
+            }
+            column => panic!("unexpected column: {column:?}"),
         }
     }
 }
