@@ -67,6 +67,26 @@ impl IndexDropStatement {
         self.concurrently = true;
         self
     }
+
+    /// Return the target table, if set.
+    pub fn get_table(&self) -> Option<&TableRef> {
+        self.table.as_ref()
+    }
+
+    /// Return the index specification.
+    pub fn get_index_spec(&self) -> &TableIndex {
+        &self.index
+    }
+
+    /// Return whether `IF EXISTS` was requested.
+    pub fn is_if_exists(&self) -> bool {
+        self.if_exists
+    }
+
+    /// Return whether the index is dropped concurrently.
+    pub fn is_concurrently(&self) -> bool {
+        self.concurrently
+    }
 }
 
 impl SchemaStatementBuilder for IndexDropStatement {
@@ -84,5 +104,29 @@ impl IndexDropStatement {
 
     pub fn to_string<T: SchemaBuilder>(&self, schema_builder: T) -> String {
         <Self as SchemaStatementBuilder>::to_string(self, schema_builder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Alias, Index};
+
+    #[test]
+    fn exposes_index_drop_state() {
+        let statement = Index::drop()
+            .name("idx_items")
+            .table(Alias::new("items"))
+            .if_exists()
+            .concurrently()
+            .to_owned();
+
+        assert_eq!(
+            statement.get_table(),
+            Some(&Alias::new("items").into_table_ref())
+        );
+        assert_eq!(statement.get_index_spec().get_name(), Some("idx_items"));
+        assert!(statement.is_if_exists());
+        assert!(statement.is_concurrently());
     }
 }

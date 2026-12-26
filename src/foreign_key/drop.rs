@@ -51,6 +51,16 @@ impl ForeignKeyDropStatement {
         self.table = Some(table.into_table_ref());
         self
     }
+
+    /// Return the foreign key being dropped.
+    pub fn get_foreign_key(&self) -> &TableForeignKey {
+        &self.foreign_key
+    }
+
+    /// Return the target table, if set.
+    pub fn get_table(&self) -> Option<&TableRef> {
+        self.table.as_ref()
+    }
 }
 
 impl SchemaStatementBuilder for ForeignKeyDropStatement {
@@ -71,5 +81,28 @@ impl ForeignKeyDropStatement {
 
     pub fn to_string<T: SchemaBuilder>(&self, schema_builder: T) -> String {
         <Self as SchemaStatementBuilder>::to_string(self, schema_builder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Alias, ForeignKey};
+
+    #[test]
+    fn exposes_foreign_key_drop_state() {
+        let statement = ForeignKey::drop()
+            .name("fk_items_parent")
+            .table(Alias::new("items"))
+            .to_owned();
+
+        assert_eq!(
+            statement.get_table(),
+            Some(&Alias::new("items").into_table_ref())
+        );
+        assert_eq!(
+            statement.get_foreign_key().get_name(),
+            Some("fk_items_parent")
+        );
     }
 }

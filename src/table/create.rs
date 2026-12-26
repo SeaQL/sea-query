@@ -577,6 +577,16 @@ impl TableCreateStatement {
         self.indexes.as_ref()
     }
 
+    /// Return whether `IF NOT EXISTS` was requested.
+    pub fn is_if_not_exists(&self) -> bool {
+        self.if_not_exists
+    }
+
+    /// Return whether the table is temporary.
+    pub fn is_temporary(&self) -> bool {
+        self.temporary
+    }
+
     /// Rewriting extra param. You should take care self about concat extra params. Add extra after options.
     /// Example for PostgresSQL [Citus](https://github.com/citusdata/citus) extension:
     /// ```
@@ -720,5 +730,23 @@ impl TableCreateStatement {
 
     pub fn to_string<T: SchemaBuilder>(&self, schema_builder: T) -> String {
         <Self as SchemaStatementBuilder>::to_string(self, schema_builder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Table;
+
+    #[test]
+    fn exposes_table_create_state() {
+        let statement = Table::create()
+            .table(Alias::new("items"))
+            .if_not_exists()
+            .temporary()
+            .to_owned();
+
+        assert!(statement.is_if_not_exists());
+        assert!(statement.is_temporary());
     }
 }
