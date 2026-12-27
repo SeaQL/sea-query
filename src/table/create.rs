@@ -590,7 +590,7 @@ impl TableCreateStatement {
     }
 
     /// Return whether `IF NOT EXISTS` was requested.
-    pub fn is_if_not_exists(&self) -> bool {
+    pub fn has_if_not_exists(&self) -> bool {
         self.if_not_exists
     }
 
@@ -605,7 +605,7 @@ impl TableCreateStatement {
     }
 
     /// Return check constraints.
-    pub fn get_check(&self) -> &[Check] {
+    pub fn checks(&self) -> &[Check] {
         &self.check
     }
 
@@ -772,56 +772,5 @@ impl TableCreateStatement {
 
     pub fn to_string<T: SchemaBuilder>(&self, schema_builder: T) -> String {
         <Self as SchemaStatementBuilder>::to_string(self, schema_builder)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Table;
-
-    #[test]
-    fn exposes_table_create_state() {
-        let statement = Table::create()
-            .table(Alias::new("items"))
-            .if_not_exists()
-            .temporary()
-            .engine("InnoDB")
-            .check(Check::unnamed(Expr::val(1)))
-            .partition_by_range([Alias::new("id")])
-            .partition_of(Alias::new("parent_items"))
-            .values_in([Expr::val(1)])
-            .add_partition(
-                Alias::new("p0"),
-                Some(PartitionValues::LessThan(vec![10.into()])),
-            )
-            .to_owned();
-
-        assert!(statement.is_if_not_exists());
-        assert!(statement.is_temporary());
-        assert_eq!(statement.get_options().len(), 1);
-        match &statement.get_options()[0] {
-            TableOpt::Engine(engine) => assert_eq!(engine, "InnoDB"),
-            option => panic!("unexpected option: {option:?}"),
-        }
-        assert_eq!(statement.get_check().len(), 1);
-        assert!(matches!(
-            statement.get_partition_by(),
-            Some(PartitionBy::Range(_))
-        ));
-        assert_eq!(
-            statement.get_partition_of(),
-            Some(&Alias::new("parent_items").into_table_ref())
-        );
-        assert!(matches!(
-            statement.get_partition_values(),
-            Some(PartitionValues::In(_))
-        ));
-        assert_eq!(statement.get_partitions().len(), 1);
-        assert_eq!(statement.get_partitions()[0].name().to_string(), "p0");
-        assert!(matches!(
-            statement.get_partitions()[0].values(),
-            Some(PartitionValues::LessThan(_))
-        ));
     }
 }

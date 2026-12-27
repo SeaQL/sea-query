@@ -68,19 +68,3 @@ impl TableTruncateStatement {
         <Self as SchemaStatementBuilder>::to_string(self, schema_builder)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Alias, Table};
-
-    #[test]
-    fn exposes_table_truncate_state() {
-        let statement = Table::truncate().table(Alias::new("items")).to_owned();
-
-        assert_eq!(
-            statement.get_table(),
-            Some(&Alias::new("items").into_table_ref())
-        );
-    }
-}

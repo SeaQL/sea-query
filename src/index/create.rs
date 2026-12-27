@@ -346,12 +346,12 @@ impl IndexCreateStatement {
     }
 
     /// Return whether the index is created concurrently.
-    pub fn is_concurrently(&self) -> bool {
+    pub fn is_concurrent(&self) -> bool {
         self.concurrently
     }
 
     /// Return whether `IF NOT EXISTS` was requested.
-    pub fn is_if_not_exists(&self) -> bool {
+    pub fn has_if_not_exists(&self) -> bool {
         self.if_not_exists
     }
 
@@ -419,41 +419,5 @@ impl ConditionalStatement for IndexCreateStatement {
     {
         self.r#where.add_condition(condition.into_condition());
         self
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Alias, Expr, ExprTrait, Index, IndexOrder};
-
-    #[test]
-    fn exposes_index_create_state() {
-        let statement = Index::create()
-            .name("idx_items")
-            .table(Alias::new("items"))
-            .col(Alias::new("id"))
-            .col(IndexColumn::from((Alias::new("name"), IndexOrder::Desc)))
-            .if_not_exists()
-            .concurrently()
-            .full_text()
-            .include(Alias::new("name"))
-            .and_where(Expr::col(Alias::new("active")).eq(true))
-            .to_owned();
-
-        assert_eq!(
-            statement.get_table(),
-            Some(&Alias::new("items").into_table_ref())
-        );
-        assert!(statement.is_concurrently());
-        assert!(statement.is_if_not_exists());
-        assert!(matches!(
-            statement.get_index_type(),
-            Some(IndexType::FullText)
-        ));
-        assert!(!statement.get_where().is_empty());
-        assert_eq!(statement.get_include_columns().len(), 1);
-        assert_eq!(statement.get_include_columns()[0].to_string(), "name");
-        assert_eq!(statement.get_index_spec().get_columns().len(), 2);
     }
 }

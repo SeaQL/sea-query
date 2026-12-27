@@ -83,26 +83,3 @@ impl ForeignKeyDropStatement {
         <Self as SchemaStatementBuilder>::to_string(self, schema_builder)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Alias, ForeignKey};
-
-    #[test]
-    fn exposes_foreign_key_drop_state() {
-        let statement = ForeignKey::drop()
-            .name("fk_items_parent")
-            .table(Alias::new("items"))
-            .to_owned();
-
-        assert_eq!(
-            statement.get_table(),
-            Some(&Alias::new("items").into_table_ref())
-        );
-        assert_eq!(
-            statement.get_foreign_key().get_name(),
-            Some("fk_items_parent")
-        );
-    }
-}

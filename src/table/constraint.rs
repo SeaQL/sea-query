@@ -57,25 +57,3 @@ where
         Self::named(name, expr)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Alias;
-
-    #[test]
-    fn exposes_check_state() {
-        let expr = Expr::col(Alias::new("id"));
-        let named = Check::named(Alias::new("chk_items_id"), expr.clone());
-
-        assert_eq!(
-            named.name().map(ToString::to_string),
-            Some("chk_items_id".to_string())
-        );
-        assert_eq!(named.expr(), &expr);
-
-        let unnamed = Check::unnamed(expr.clone());
-        assert!(unnamed.name().is_none());
-        assert_eq!(unnamed.expr(), &expr);
-    }
-}

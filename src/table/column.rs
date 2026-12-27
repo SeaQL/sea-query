@@ -920,6 +920,11 @@ impl ColumnDef {
         self.name.to_string()
     }
 
+    /// Return the column identifier.
+    pub fn column_iden(&self) -> &DynIden {
+        &self.name
+    }
+
     pub fn get_column_type(&self) -> Option<&ColumnType> {
         self.types.as_ref()
     }
