@@ -1756,8 +1756,23 @@ pub trait QueryBuilder:
     #[doc(hidden)]
     /// Translate part of a condition to part of a "WHERE" clause.
     fn prepare_condition_where(&self, condition: &Condition, sql: &mut impl SqlWriter) {
-        let simple_expr = condition.clone().into();
-        self.prepare_expr(&simple_expr, sql);
+        if condition.negate {
+            self.prepare_un_oper(&UnOper::Not, sql);
+            sql.write_str(" ").unwrap();
+            let paren = !self.inner_expr_well_known_greater_precedence(
+                &condition_outline(condition, false),
+                &UnOper::Not.into(),
+            );
+            if paren {
+                sql.write_str("(").unwrap();
+            }
+            prepare_condition_operands(self, condition, sql);
+            if paren {
+                sql.write_str(")").unwrap();
+            }
+        } else {
+            prepare_condition_operands(self, condition, sql);
+        }
     }
 
     #[doc(hidden)]
@@ -2080,6 +2095,85 @@ pub(crate) fn common_inner_expr_well_known_greater_precedence(
             }
         }
         _ => false,
+    }
+}
+
+/// Write the operands of a condition as the left-nested `AND` / `OR` chain that
+/// `Expr::from(Condition)` builds, but from the borrowed condition.
+fn prepare_condition_operands(
+    builder: &impl QueryBuilder,
+    condition: &Condition,
+    sql: &mut impl SqlWriter,
+) {
+    let oper = match condition.condition_type {
+        ConditionType::Any => BinOper::Or,
+        ConditionType::All => BinOper::And,
+    };
+    let conditions = &condition.conditions;
+    if conditions.is_empty() {
+        builder.prepare_expr(&condition_outline(condition, false), sql);
+        return;
+    }
+
+    let left_assoc = builder.well_known_left_associative(&oper);
+    let drop_paren =
+        |expr: &Expr| builder.inner_expr_well_known_greater_precedence(expr, &oper.into());
+    // Every operator but the last is itself the left operand of the next one.
+    let nested = conditions.len().saturating_sub(2);
+    let nested_paren =
+        nested > 0 && !left_assoc && !drop_paren(&condition_outline(condition, false));
+    if nested_paren {
+        sql.write_str(&"(".repeat(nested)).unwrap();
+    }
+
+    for (i, operand) in conditions.iter().enumerate() {
+        if i > 0 {
+            sql.write_str(" ").unwrap();
+            builder.prepare_bin_oper(&oper, sql);
+            sql.write_str(" ").unwrap();
+        }
+        let paren = conditions.len() > 1 && {
+            let expr = match operand {
+                ConditionExpression::Condition(c) => condition_outline(c, c.negate),
+                ConditionExpression::Expr(e) => Cow::Borrowed(e),
+            };
+            let same_oper_on_left = i == 0 && left_assoc && expr.get_bin_oper() == Some(&oper);
+            !same_oper_on_left && !drop_paren(&expr)
+        };
+        if paren {
+            sql.write_str("(").unwrap();
+        }
+        match operand {
+            ConditionExpression::Condition(c) => builder.prepare_condition_where(c, sql),
+            ConditionExpression::Expr(e) => builder.prepare_expr(e, sql),
+        }
+        if paren {
+            sql.write_str(")").unwrap();
+        }
+        if nested_paren && (1..=nested).contains(&i) {
+            sql.write_str(")").unwrap();
+        }
+    }
+}
+
+/// The outermost expression a condition turns into, which decides on the parentheses
+/// around it. Its operands are placeholders.
+fn condition_outline(condition: &Condition, negate: bool) -> Cow<'_, Expr> {
+    let placeholder = || Box::new(Expr::Constant(true.into()));
+    if negate {
+        return Cow::Owned(Expr::Unary(UnOper::Not, placeholder()));
+    }
+    match (condition.conditions.as_slice(), &condition.condition_type) {
+        ([], ConditionType::Any) => Cow::Owned(Expr::Constant(false.into())),
+        ([], ConditionType::All) => Cow::Owned(Expr::Constant(true.into())),
+        ([ConditionExpression::Expr(e)], _) => Cow::Borrowed(e),
+        ([ConditionExpression::Condition(c)], _) => condition_outline(c, c.negate),
+        (_, ConditionType::Any) => {
+            Cow::Owned(Expr::Binary(placeholder(), BinOper::Or, placeholder()))
+        }
+        (_, ConditionType::All) => {
+            Cow::Owned(Expr::Binary(placeholder(), BinOper::And, placeholder()))
+        }
     }
 }
 

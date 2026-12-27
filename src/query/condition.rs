@@ -711,6 +711,41 @@ mod test {
     use pretty_assertions::assert_eq;
 
     #[test]
+    #[cfg(feature = "backend-postgres")]
+    fn condition_renders_like_its_expr() {
+        let col = |c: &'static str| Expr::col(c);
+        let any = || Cond::any().add(col("a").eq(1)).add(col("b").is_in([1, 2]));
+        let all = || Cond::all().add(col("c").gt(3)).add(col("d").like("x%"));
+
+        for (condition, expected) in [
+            (Cond::any(), "FALSE"),
+            (Cond::all().not(), "NOT TRUE"),
+            (any().not(), r#"NOT ("a" = 1 OR "b" IN (1, 2))"#),
+            (Cond::all().add(col("a").eq(1)).not(), r#"NOT "a" = 1"#),
+            (Cond::any().add(all()), r#""c" > 3 AND "d" LIKE 'x%'"#),
+            (
+                all().add(any()).add(Expr::cust("x OR y")),
+                r#""c" > 3 AND "d" LIKE 'x%' AND ("a" = 1 OR "b" IN (1, 2)) AND (x OR y)"#,
+            ),
+            (
+                Cond::all().add(all()).add(all()).add(any().not()),
+                r#""c" > 3 AND "d" LIKE 'x%' AND ("c" > 3 AND "d" LIKE 'x%') AND (NOT ("a" = 1 OR "b" IN (1, 2)))"#,
+            ),
+        ] {
+            let sql = |c: Cond| {
+                Query::select()
+                    .cond_where(c)
+                    .to_string(PostgresQueryBuilder)
+            };
+            assert_eq!(sql(condition.clone()), format!("SELECT  WHERE {expected}"));
+            assert_eq!(
+                sql(Cond::all().add(Expr::from(condition))),
+                format!("SELECT  WHERE {expected}")
+            );
+        }
+    }
+
+    #[test]
     #[cfg(feature = "backend-mysql")]
     fn test_blank_condition() {
         let query = Query::select()
