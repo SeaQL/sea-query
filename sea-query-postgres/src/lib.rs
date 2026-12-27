@@ -6,7 +6,7 @@ mod numeric;
 use std::error::Error;
 
 use bytes::BytesMut;
-use postgres_types::{IsNull, ToSql, Type, to_sql_checked};
+use postgres_types::{IsNull, Kind, ToSql, Type, WrongType, to_sql_checked};
 
 use sea_query::{ArrayType, OptionEnum, QueryBuilder, Value, query::*};
 
@@ -211,9 +211,25 @@ fn unsigned_to_sql(
     match *ty {
         Type::INT2 => i16::try_from(v)?.to_sql(ty, out),
         Type::INT4 => i32::try_from(v)?.to_sql(ty, out),
-        Type::INT8 => i64::try_from(v)?.to_sql(ty, out),
-        // `oid` and its aliases, such as the `regconfig` of `to_tsquery`
-        _ => u32::try_from(v)?.to_sql(ty, out),
+        Type::INT8 | Type::XID8 => i64::try_from(v)?.to_sql(ty, out),
+        Type::OID
+        | Type::REGCLASS
+        | Type::REGCOLLATION
+        | Type::REGCONFIG
+        | Type::REGDICTIONARY
+        | Type::REGNAMESPACE
+        | Type::REGOPER
+        | Type::REGOPERATOR
+        | Type::REGPROC
+        | Type::REGPROCEDURE
+        | Type::REGROLE
+        | Type::REGTYPE
+        | Type::XID
+        | Type::CID => u32::try_from(v)?.to_sql(ty, out),
+        _ => match ty.kind() {
+            Kind::Domain(base) => unsigned_to_sql(Some(v), base, out),
+            _ => Err(Box::new(WrongType::new::<u64>(ty.clone()))),
+        },
     }
 }
 
@@ -371,6 +387,10 @@ mod tests {
         Ok(out.to_vec())
     }
 
+    fn domain(base: Type) -> Type {
+        Type::new("d".into(), 0, Kind::Domain(base), "public".into())
+    }
+
     #[test]
     fn unsigned_values_match_the_parameter_width() {
         for value in [7u8.into(), 7u16.into(), 7u32.into(), Value::from(7u64)] {
@@ -380,6 +400,10 @@ mod tests {
                 (Type::INT8, &[0, 0, 0, 0, 0, 0, 0, 7]),
                 (Type::OID, &[0, 0, 0, 7]),
                 (Type::REGCONFIG, &[0, 0, 0, 7]),
+                (Type::XID, &[0, 0, 0, 7]),
+                (Type::XID8, &[0, 0, 0, 0, 0, 0, 0, 7]),
+                (domain(Type::INT4), &[0, 0, 0, 7]),
+                (domain(domain(Type::INT8)), &[0, 0, 0, 0, 0, 0, 0, 7]),
             ] {
                 assert_eq!(
                     encode(value.clone(), &ty).unwrap(),
@@ -395,6 +419,14 @@ mod tests {
     fn unsigned_values_out_of_range_are_an_error() {
         assert!(encode(40_000u16.into(), &Type::INT2).is_err());
         assert!(encode(u64::MAX.into(), &Type::INT8).is_err());
+    }
+
+    #[test]
+    fn unsigned_values_reject_other_types() {
+        for ty in [Type::FLOAT4, Type::NUMERIC, domain(Type::FLOAT4)] {
+            let err = encode(7u32.into(), &ty).unwrap_err();
+            assert!(err.is::<WrongType>(), "{ty}: {err}");
+        }
     }
 
     #[cfg(feature = "with-chrono")]
