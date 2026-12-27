@@ -68,12 +68,32 @@ impl ToSql for PostgresValue {
         ty: &Type,
         out: &mut BytesMut,
     ) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
+        PostgresValueRef(&self.0).to_sql(ty, out)
+    }
+
+    fn accepts(_ty: &Type) -> bool {
+        true
+    }
+
+    to_sql_checked!();
+}
+
+/// Lets the elements of an array be encoded in place.
+#[derive(Debug)]
+struct PostgresValueRef<'a>(&'a Value);
+
+impl ToSql for PostgresValueRef<'_> {
+    fn to_sql(
+        &self,
+        ty: &Type,
+        out: &mut BytesMut,
+    ) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
         macro_rules! to_sql {
             ( $v: expr, $ty: ty ) => {
                 $v.map(|v| v as $ty).as_ref().to_sql(ty, out)
             };
         }
-        match &self.0 {
+        match self.0 {
             Value::Bool(v) => to_sql!(v, bool),
             Value::TinyInt(v) => to_sql!(v, i8),
             Value::SmallInt(v) => to_sql!(v, i16),
@@ -162,8 +182,8 @@ impl ToSql for PostgresValue {
             #[cfg(feature = "postgres-array")]
             Value::Array(_, Some(v)) => v
                 .iter()
-                .map(|v| PostgresValue(v.clone()))
-                .collect::<Vec<PostgresValue>>()
+                .map(PostgresValueRef)
+                .collect::<Vec<_>>()
                 .to_sql(ty, out),
             #[cfg(feature = "postgres-array")]
             Value::Array(_, None) => Ok(IsNull::Yes),
