@@ -79,10 +79,10 @@ impl ToSql for PostgresValue {
             Value::SmallInt(v) => to_sql!(v, i16),
             Value::Int(v) => to_sql!(v, i32),
             Value::BigInt(v) => to_sql!(v, i64),
-            Value::TinyUnsigned(v) => to_sql!(v, u32),
-            Value::SmallUnsigned(v) => to_sql!(v, u32),
-            Value::Unsigned(v) => to_sql!(v, u32),
-            Value::BigUnsigned(v) => to_sql!(v, i64),
+            Value::TinyUnsigned(v) => unsigned_to_sql(v.map(u64::from), ty, out),
+            Value::SmallUnsigned(v) => unsigned_to_sql(v.map(u64::from), ty, out),
+            Value::Unsigned(v) => unsigned_to_sql(v.map(u64::from), ty, out),
+            Value::BigUnsigned(v) => unsigned_to_sql(*v, ty, out),
             Value::Float(v) => to_sql!(v, f32),
             Value::Double(v) => to_sql!(v, f64),
             Value::String(v) => v.as_deref().to_sql(ty, out),
@@ -199,6 +199,24 @@ impl ToSql for PostgresValue {
     to_sql_checked!();
 }
 
+/// Postgres has no unsigned integers, so the width has to follow the parameter type.
+fn unsigned_to_sql(
+    v: Option<u64>,
+    ty: &Type,
+    out: &mut BytesMut,
+) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
+    let Some(v) = v else {
+        return Ok(IsNull::Yes);
+    };
+    match *ty {
+        Type::INT2 => i16::try_from(v)?.to_sql(ty, out),
+        Type::INT4 => i32::try_from(v)?.to_sql(ty, out),
+        Type::INT8 => i64::try_from(v)?.to_sql(ty, out),
+        // `oid` and its aliases, such as the `regconfig` of `to_tsquery`
+        _ => u32::try_from(v)?.to_sql(ty, out),
+    }
+}
+
 fn value_to_postgres_type(value: &Value) -> Type {
     match value {
         Value::Bool(_) => Type::BOOL,
@@ -209,7 +227,7 @@ fn value_to_postgres_type(value: &Value) -> Type {
         Value::Int(_) => Type::INT4,
         Value::BigInt(_) => Type::INT8,
         Value::Unsigned(_) => Type::INT8,
-        Value::BigUnsigned(_) => Type::NUMERIC,
+        Value::BigUnsigned(_) => Type::INT8,
         Value::Float(_) => Type::FLOAT4,
         Value::Double(_) => Type::FLOAT8,
         Value::String(_) => Type::TEXT,
@@ -283,7 +301,7 @@ fn array_type_to_pg_type(ty: &ArrayType) -> Type {
         ArrayType::Int => Type::INT4_ARRAY,
         ArrayType::Unsigned => Type::INT8_ARRAY,
         ArrayType::BigInt => Type::INT8_ARRAY,
-        ArrayType::BigUnsigned => Type::NUMERIC_ARRAY,
+        ArrayType::BigUnsigned => Type::INT8_ARRAY,
         ArrayType::Float => Type::FLOAT4_ARRAY,
         ArrayType::Double => Type::FLOAT8_ARRAY,
         ArrayType::String => Type::TEXT_ARRAY,
@@ -340,5 +358,42 @@ fn array_type_to_pg_type(ty: &ArrayType) -> Type {
         ArrayType::Enum(_) => Type::TEXT_ARRAY,
         #[cfg(feature = "postgres-range")]
         ArrayType::Range => Type::INT8_RANGE_ARRAY,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn encode(value: Value, ty: &Type) -> Result<Vec<u8>, Box<dyn Error + Sync + Send>> {
+        let mut out = BytesMut::new();
+        PostgresValue(value).to_sql(ty, &mut out)?;
+        Ok(out.to_vec())
+    }
+
+    #[test]
+    fn unsigned_values_match_the_parameter_width() {
+        for value in [7u8.into(), 7u16.into(), 7u32.into(), Value::from(7u64)] {
+            for (ty, expected) in [
+                (Type::INT2, &[0, 7][..]),
+                (Type::INT4, &[0, 0, 0, 7]),
+                (Type::INT8, &[0, 0, 0, 0, 0, 0, 0, 7]),
+                (Type::OID, &[0, 0, 0, 7]),
+                (Type::REGCONFIG, &[0, 0, 0, 7]),
+            ] {
+                assert_eq!(
+                    encode(value.clone(), &ty).unwrap(),
+                    expected,
+                    "{value:?} as {ty}"
+                );
+            }
+        }
+        assert_eq!(value_to_postgres_type(&7u64.into()), Type::INT8);
+    }
+
+    #[test]
+    fn unsigned_values_out_of_range_are_an_error() {
+        assert!(encode(40_000u16.into(), &Type::INT2).is_err());
+        assert!(encode(u64::MAX.into(), &Type::INT8).is_err());
     }
 }
