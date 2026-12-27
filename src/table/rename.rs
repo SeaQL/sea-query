@@ -51,6 +51,16 @@ impl TableRenameStatement {
             to_name: self.to_name.take(),
         }
     }
+
+    /// Return the source table name, if set.
+    pub fn from_name(&self) -> Option<&TableRef> {
+        self.from_name.as_ref()
+    }
+
+    /// Return the target table name, if set.
+    pub fn to_name(&self) -> Option<&TableRef> {
+        self.to_name.as_ref()
+    }
 }
 
 impl SchemaStatementBuilder for TableRenameStatement {

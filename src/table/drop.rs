@@ -73,6 +73,21 @@ impl TableDropStatement {
         self
     }
 
+    /// Return the tables to drop.
+    pub fn get_tables(&self) -> &[TableRef] {
+        &self.tables
+    }
+
+    /// Return whether `IF EXISTS` was requested.
+    pub fn has_if_exists(&self) -> bool {
+        self.if_exists
+    }
+
+    /// Return the drop options.
+    pub fn get_options(&self) -> &[TableDropOpt] {
+        &self.options
+    }
+
     pub fn take(&mut self) -> Self {
         Self {
             tables: std::mem::take(&mut self.tables),

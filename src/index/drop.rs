@@ -67,6 +67,26 @@ impl IndexDropStatement {
         self.concurrently = true;
         self
     }
+
+    /// Return the target table, if set.
+    pub fn get_table(&self) -> Option<&TableRef> {
+        self.table.as_ref()
+    }
+
+    /// Return the index specification.
+    pub fn get_index_spec(&self) -> &TableIndex {
+        &self.index
+    }
+
+    /// Return whether `IF EXISTS` was requested.
+    pub fn has_if_exists(&self) -> bool {
+        self.if_exists
+    }
+
+    /// Return whether the index is dropped concurrently.
+    pub fn is_concurrent(&self) -> bool {
+        self.concurrently
+    }
 }
 
 impl SchemaStatementBuilder for IndexDropStatement {

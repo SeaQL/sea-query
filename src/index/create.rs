@@ -340,6 +340,36 @@ impl IndexCreateStatement {
         &self.index
     }
 
+    /// Return the target table, if set.
+    pub fn get_table(&self) -> Option<&TableRef> {
+        self.table.as_ref()
+    }
+
+    /// Return whether the index is created concurrently.
+    pub fn is_concurrent(&self) -> bool {
+        self.concurrently
+    }
+
+    /// Return whether `IF NOT EXISTS` was requested.
+    pub fn has_if_not_exists(&self) -> bool {
+        self.if_not_exists
+    }
+
+    /// Return the index type, if set.
+    pub fn get_index_type(&self) -> Option<&IndexType> {
+        self.index_type.as_ref()
+    }
+
+    /// Return the partial-index filter condition.
+    pub fn get_where(&self) -> &ConditionHolder {
+        &self.r#where
+    }
+
+    /// Return the included columns.
+    pub fn get_include_columns(&self) -> &[DynIden] {
+        &self.include_columns
+    }
+
     pub fn take(&mut self) -> Self {
         Self {
             table: self.table.take(),

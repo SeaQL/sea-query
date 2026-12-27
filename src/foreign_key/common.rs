@@ -123,6 +123,16 @@ impl TableForeignKey {
             .collect()
     }
 
+    /// Return the foreign key column identifiers.
+    pub fn column_idents(&self) -> &[DynIden] {
+        &self.columns
+    }
+
+    /// Return the referenced column identifiers.
+    pub fn ref_column_idents(&self) -> &[DynIden] {
+        &self.ref_columns
+    }
+
     pub fn get_on_delete(&self) -> Option<ForeignKeyAction> {
         self.on_delete
     }

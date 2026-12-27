@@ -120,6 +120,55 @@ pub enum IndexOrder {
     Desc,
 }
 
+impl IndexColumnTableColumn {
+    /// Return the column name.
+    pub fn name(&self) -> &DynIden {
+        &self.name
+    }
+
+    /// Return the column prefix length, if set.
+    pub fn prefix(&self) -> Option<u32> {
+        self.prefix
+    }
+
+    /// Return the sort order, if set.
+    pub fn order(&self) -> Option<&IndexOrder> {
+        self.order.as_ref()
+    }
+
+    /// Return the operator class, if set.
+    pub fn operator_class(&self) -> Option<&DynIden> {
+        self.operator_class.as_ref()
+    }
+
+    /// Return the NULL ordering, if set.
+    pub fn nulls(&self) -> Option<NullOrdering> {
+        self.nulls
+    }
+}
+
+impl IndexColumnExpr {
+    /// Return the index expression.
+    pub fn expr(&self) -> &Expr {
+        &self.expr
+    }
+
+    /// Return the sort order, if set.
+    pub fn order(&self) -> Option<&IndexOrder> {
+        self.order.as_ref()
+    }
+
+    /// Return the operator class, if set.
+    pub fn operator_class(&self) -> Option<&DynIden> {
+        self.operator_class.as_ref()
+    }
+
+    /// Return the NULL ordering, if set.
+    pub fn nulls(&self) -> Option<NullOrdering> {
+        self.nulls
+    }
+}
+
 pub trait IntoIndexColumn: Into<IndexColumn> {
     fn into_index_column(self) -> IndexColumn;
 }
@@ -267,6 +316,11 @@ impl TableIndex {
             .iter()
             .filter_map(|col| col.get_col_name().map(|name| name.to_string()))
             .collect()
+    }
+
+    /// Return the index columns.
+    pub fn get_columns(&self) -> &[IndexColumn] {
+        &self.columns
     }
 
     pub fn take(&mut self) -> Self {

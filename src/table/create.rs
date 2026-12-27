@@ -122,9 +122,21 @@ pub enum PartitionValues {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct PartitionDefinition {
+pub struct PartitionDefinition {
     pub(crate) name: DynIden,
     pub(crate) values: Option<PartitionValues>,
+}
+
+impl PartitionDefinition {
+    /// Return the partition name.
+    pub fn name(&self) -> &DynIden {
+        &self.name
+    }
+
+    /// Return the partition values, if set.
+    pub fn values(&self) -> Option<&PartitionValues> {
+        self.values.as_ref()
+    }
 }
 
 impl TableCreateStatement {
@@ -575,6 +587,46 @@ impl TableCreateStatement {
 
     pub fn get_indexes(&self) -> &Vec<IndexCreateStatement> {
         self.indexes.as_ref()
+    }
+
+    /// Return whether `IF NOT EXISTS` was requested.
+    pub fn has_if_not_exists(&self) -> bool {
+        self.if_not_exists
+    }
+
+    /// Return whether the table is temporary.
+    pub fn is_temporary(&self) -> bool {
+        self.temporary
+    }
+
+    /// Return table options.
+    pub fn get_options(&self) -> &[TableOpt] {
+        &self.options
+    }
+
+    /// Return check constraints.
+    pub fn checks(&self) -> &[Check] {
+        &self.check
+    }
+
+    /// Return the partition strategy, if set.
+    pub fn get_partition_by(&self) -> Option<&PartitionBy> {
+        self.partition_by.as_ref()
+    }
+
+    /// Return the parent table reference for a partition, if set.
+    pub fn get_partition_of(&self) -> Option<&TableRef> {
+        self.partition_of.as_ref()
+    }
+
+    /// Return the partition values, if set.
+    pub fn get_partition_values(&self) -> Option<&PartitionValues> {
+        self.partition_values.as_ref()
+    }
+
+    /// Return the partitions.
+    pub fn get_partitions(&self) -> &[PartitionDefinition] {
+        &self.partitions
     }
 
     /// Rewriting extra param. You should take care self about concat extra params. Add extra after options.

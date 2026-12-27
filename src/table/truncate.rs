@@ -39,6 +39,11 @@ impl TableTruncateStatement {
         self
     }
 
+    /// Return the target table, if set.
+    pub fn get_table(&self) -> Option<&TableRef> {
+        self.table.as_ref()
+    }
+
     pub fn take(&mut self) -> Self {
         Self {
             table: self.table.take(),

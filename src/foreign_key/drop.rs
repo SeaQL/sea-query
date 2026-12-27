@@ -51,6 +51,16 @@ impl ForeignKeyDropStatement {
         self.table = Some(table.into_table_ref());
         self
     }
+
+    /// Return the foreign key being dropped.
+    pub fn get_foreign_key(&self) -> &TableForeignKey {
+        &self.foreign_key
+    }
+
+    /// Return the target table, if set.
+    pub fn get_table(&self) -> Option<&TableRef> {
+        self.table.as_ref()
+    }
 }
 
 impl SchemaStatementBuilder for ForeignKeyDropStatement {

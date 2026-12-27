@@ -64,6 +64,30 @@ pub enum TableAlterOption {
     DropConstraintIfExists(DynIden),
 }
 
+impl AddColumnOption {
+    /// Return the column definition being added.
+    pub fn column(&self) -> &ColumnDef {
+        &self.column
+    }
+
+    /// Return whether `IF NOT EXISTS` was requested.
+    pub fn has_if_not_exists(&self) -> bool {
+        self.if_not_exists
+    }
+}
+
+impl DropColumnOption {
+    /// Return the name of the column being dropped.
+    pub fn column_name(&self) -> &DynIden {
+        &self.column_name
+    }
+
+    /// Return whether `IF EXISTS` was requested.
+    pub fn has_if_exists(&self) -> bool {
+        self.if_exists
+    }
+}
+
 impl TableAlterStatement {
     /// Construct alter table statement
     pub fn new() -> Self {
@@ -459,6 +483,16 @@ impl TableAlterStatement {
             table: self.table.take(),
             options: std::mem::take(&mut self.options),
         }
+    }
+
+    /// Return the target table, if set.
+    pub fn get_table(&self) -> Option<&TableRef> {
+        self.table.as_ref()
+    }
+
+    /// Return the alter options.
+    pub fn get_options(&self) -> &[TableAlterOption] {
+        &self.options
     }
 }
 

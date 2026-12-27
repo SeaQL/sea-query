@@ -27,6 +27,16 @@ impl Check {
             expr: expr.into(),
         }
     }
+
+    /// Return the check constraint name, if set.
+    pub fn name(&self) -> Option<&DynIden> {
+        self.name.as_ref()
+    }
+
+    /// Return the check constraint expression.
+    pub fn expr(&self) -> &Expr {
+        &self.expr
+    }
 }
 
 impl<E> From<E> for Check
