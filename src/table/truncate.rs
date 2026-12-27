@@ -39,6 +39,11 @@ impl TableTruncateStatement {
         self
     }
 
+    /// Return the target table, if set.
+    pub fn get_table(&self) -> Option<&TableRef> {
+        self.table.as_ref()
+    }
+
     pub fn take(&mut self) -> Self {
         Self {
             table: self.table.take(),
@@ -61,5 +66,21 @@ impl TableTruncateStatement {
 
     pub fn to_string<T: SchemaBuilder>(&self, schema_builder: T) -> String {
         <Self as SchemaStatementBuilder>::to_string(self, schema_builder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Alias, Table};
+
+    #[test]
+    fn exposes_table_truncate_state() {
+        let statement = Table::truncate().table(Alias::new("items")).to_owned();
+
+        assert_eq!(
+            statement.get_table(),
+            Some(&Alias::new("items").into_table_ref())
+        );
     }
 }

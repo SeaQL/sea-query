@@ -122,49 +122,49 @@ pub enum IndexOrder {
 
 impl IndexColumnTableColumn {
     /// Return the column name.
-    pub fn get_name(&self) -> &DynIden {
+    pub fn name(&self) -> &DynIden {
         &self.name
     }
 
     /// Return the column prefix length, if set.
-    pub fn get_prefix(&self) -> Option<u32> {
+    pub fn prefix(&self) -> Option<u32> {
         self.prefix
     }
 
     /// Return the sort order, if set.
-    pub fn get_order(&self) -> Option<&IndexOrder> {
+    pub fn order(&self) -> Option<&IndexOrder> {
         self.order.as_ref()
     }
 
     /// Return the operator class, if set.
-    pub fn get_operator_class(&self) -> Option<&DynIden> {
+    pub fn operator_class(&self) -> Option<&DynIden> {
         self.operator_class.as_ref()
     }
 
     /// Return the NULL ordering, if set.
-    pub fn get_nulls(&self) -> Option<NullOrdering> {
+    pub fn nulls(&self) -> Option<NullOrdering> {
         self.nulls
     }
 }
 
 impl IndexColumnExpr {
     /// Return the index expression.
-    pub fn get_expr(&self) -> &Expr {
+    pub fn expr(&self) -> &Expr {
         &self.expr
     }
 
     /// Return the sort order, if set.
-    pub fn get_order(&self) -> Option<&IndexOrder> {
+    pub fn order(&self) -> Option<&IndexOrder> {
         self.order.as_ref()
     }
 
     /// Return the operator class, if set.
-    pub fn get_operator_class(&self) -> Option<&DynIden> {
+    pub fn operator_class(&self) -> Option<&DynIden> {
         self.operator_class.as_ref()
     }
 
     /// Return the NULL ordering, if set.
-    pub fn get_nulls(&self) -> Option<NullOrdering> {
+    pub fn nulls(&self) -> Option<NullOrdering> {
         self.nulls
     }
 }
@@ -350,23 +350,23 @@ mod tests {
         assert_eq!(columns.len(), 2);
         match &columns[0] {
             IndexColumn::TableColumn(column) => {
-                assert_eq!(column.get_name().to_string(), "status");
-                assert_eq!(column.get_prefix(), Some(16));
-                assert!(matches!(column.get_order(), Some(IndexOrder::Desc)));
+                assert_eq!(column.name().to_string(), "status");
+                assert_eq!(column.prefix(), Some(16));
+                assert!(matches!(column.order(), Some(IndexOrder::Desc)));
                 assert_eq!(
-                    column.get_operator_class().map(ToString::to_string),
+                    column.operator_class().map(ToString::to_string),
                     Some("text_pattern_ops".to_string())
                 );
-                assert!(matches!(column.get_nulls(), Some(NullOrdering::First)));
+                assert!(matches!(column.nulls(), Some(NullOrdering::First)));
             }
             column => panic!("unexpected column: {column:?}"),
         }
         match &columns[1] {
             IndexColumn::Expr(column) => {
-                assert!(matches!(column.get_expr(), Expr::Column(_)));
-                assert!(matches!(column.get_order(), Some(IndexOrder::Asc)));
-                assert!(column.get_operator_class().is_none());
-                assert!(matches!(column.get_nulls(), Some(NullOrdering::Last)));
+                assert!(matches!(column.expr(), Expr::Column(_)));
+                assert!(matches!(column.order(), Some(IndexOrder::Asc)));
+                assert!(column.operator_class().is_none());
+                assert!(matches!(column.nulls(), Some(NullOrdering::Last)));
             }
             column => panic!("unexpected column: {column:?}"),
         }

@@ -73,6 +73,21 @@ impl TableDropStatement {
         self
     }
 
+    /// Return the tables to drop.
+    pub fn get_tables(&self) -> &[TableRef] {
+        &self.tables
+    }
+
+    /// Return whether `IF EXISTS` was requested.
+    pub fn is_if_exists(&self) -> bool {
+        self.if_exists
+    }
+
+    /// Return the drop options.
+    pub fn get_options(&self) -> &[TableDropOpt] {
+        &self.options
+    }
+
     pub fn take(&mut self) -> Self {
         Self {
             tables: std::mem::take(&mut self.tables),
@@ -97,5 +112,34 @@ impl TableDropStatement {
 
     pub fn to_string<T: SchemaBuilder>(&self, schema_builder: T) -> String {
         <Self as SchemaStatementBuilder>::to_string(self, schema_builder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Alias, Table};
+
+    #[test]
+    fn exposes_table_drop_state() {
+        let statement = Table::drop()
+            .table(Alias::new("items"))
+            .table(Alias::new("legacy_items"))
+            .if_exists()
+            .cascade()
+            .restrict()
+            .to_owned();
+
+        assert_eq!(
+            statement.get_tables(),
+            [
+                Alias::new("items").into_table_ref(),
+                Alias::new("legacy_items").into_table_ref(),
+            ]
+        );
+        assert!(statement.is_if_exists());
+        assert_eq!(statement.get_options().len(), 2);
+        assert!(matches!(statement.get_options()[0], TableDropOpt::Cascade));
+        assert!(matches!(statement.get_options()[1], TableDropOpt::Restrict));
     }
 }

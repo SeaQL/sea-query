@@ -66,7 +66,7 @@ pub enum TableAlterOption {
 
 impl AddColumnOption {
     /// Return the column definition being added.
-    pub fn get_column(&self) -> &ColumnDef {
+    pub fn column(&self) -> &ColumnDef {
         &self.column
     }
 
@@ -78,7 +78,7 @@ impl AddColumnOption {
 
 impl DropColumnOption {
     /// Return the name of the column being dropped.
-    pub fn get_column_name(&self) -> &DynIden {
+    pub fn column_name(&self) -> &DynIden {
         &self.column_name
     }
 
@@ -536,13 +536,13 @@ mod tests {
             &options[0],
             TableAlterOption::AddColumn(option)
                 if option.is_if_not_exists()
-                    && option.get_column().get_column_name() == "optional_col"
+                    && option.column().get_column_name() == "optional_col"
         ));
         assert!(matches!(
             &options[1],
             TableAlterOption::DropColumn(option)
                 if option.is_if_exists()
-                    && option.get_column_name().to_string() == "legacy_col"
+                    && option.column_name().to_string() == "legacy_col"
         ));
     }
 }
