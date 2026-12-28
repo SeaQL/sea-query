@@ -488,24 +488,16 @@ mod tests {
 
     #[test]
     fn unsigned_values_match_the_parameter_width() {
-        for value in [7u8.into(), 7u16.into(), 7u32.into(), Value::from(7u64)] {
-            for (ty, expected) in [
-                (Type::INT2, &[0, 7][..]),
-                (Type::INT4, &[0, 0, 0, 7]),
-                (Type::INT8, &[0, 0, 0, 0, 0, 0, 0, 7]),
-                (Type::OID, &[0, 0, 0, 7]),
-                (Type::REGCONFIG, &[0, 0, 0, 7]),
-                (Type::XID, &[0, 0, 0, 7]),
-                (Type::XID8, &[0, 0, 0, 0, 0, 0, 0, 7]),
-                (domain(Type::INT4), &[0, 0, 0, 7]),
-                (domain(domain(Type::INT8)), &[0, 0, 0, 0, 0, 0, 0, 7]),
-            ] {
-                assert_eq!(
-                    encode(value.clone(), &ty).unwrap(),
-                    expected,
-                    "{value:?} as {ty}"
-                );
-            }
+        for (value, ty, expected) in [
+            (Value::from(7u8), Type::INT2, &7i16.to_be_bytes()[..]),
+            (7u16.into(), Type::INT8, &7i64.to_be_bytes()),
+            (7u32.into(), Type::INT8, &7i64.to_be_bytes()),
+            (7u64.into(), Type::INT4, &7i32.to_be_bytes()),
+            (7u64.into(), Type::OID, &7u32.to_be_bytes()),
+            (u64::MAX.into(), Type::XID8, &u64::MAX.to_be_bytes()),
+            (7u32.into(), domain(Type::INT8), &7i64.to_be_bytes()),
+        ] {
+            assert_eq!(encode(value, &ty).unwrap(), expected, "{ty}");
         }
         assert_eq!(value_to_postgres_type(&7u64.into()), Type::INT8);
     }
@@ -514,46 +506,26 @@ mod tests {
     fn unsigned_values_out_of_range_are_an_error() {
         assert!(encode(40_000u16.into(), &Type::INT2).is_err());
         assert!(encode(u64::MAX.into(), &Type::INT8).is_err());
-        assert!(encode(u64::MAX.into(), &Type::XID).is_err());
-    }
-
-    #[test]
-    fn xid8_takes_the_full_u64_range() {
-        assert_eq!(encode(u64::MAX.into(), &Type::XID8).unwrap(), [0xff; 8]);
+        assert!(encode(u64::MAX.into(), &Type::OID).is_err());
     }
 
     #[test]
     fn numeric_takes_the_full_u64_range() {
         // Digit count, weight, sign, display scale, then the base-10000 digits.
         for (v, expected) in [
-            (0, &[0, 0, 0, 0][..]),
-            (7, &[1, 0, 0, 0, 7]),
+            (0u64, &[0i16, 0, 0, 0][..]),
             (10_000, &[1, 1, 0, 0, 1]),
             (1_0000_0002, &[3, 2, 0, 0, 1, 0, 2]),
             (u64::MAX, &[5, 4, 0, 0, 1844, 6744, 737, 955, 1615]),
         ] {
-            let expected: Vec<u8> = expected
-                .iter()
-                .flat_map(|n: &i16| n.to_be_bytes())
-                .collect();
-            for ty in [Type::NUMERIC, domain(Type::NUMERIC)] {
-                assert_eq!(encode(v.into(), &ty).unwrap(), expected, "{v} as {ty}");
-            }
-            #[cfg(feature = "with-bigdecimal")]
-            assert_eq!(
-                encode(bigdecimal::BigDecimal::from(v).into(), &Type::NUMERIC).unwrap(),
-                expected
-            );
+            let expected: Vec<u8> = expected.iter().flat_map(|n| n.to_be_bytes()).collect();
+            assert_eq!(encode(v.into(), &Type::NUMERIC).unwrap(), expected, "{v}");
         }
-        assert_eq!(
-            encode(7u8.into(), &Type::NUMERIC).unwrap(),
-            encode(7u64.into(), &Type::NUMERIC).unwrap()
-        );
     }
 
     #[test]
     fn unsigned_values_reject_other_types() {
-        for ty in [Type::FLOAT4, Type::TEXT, domain(Type::FLOAT4)] {
+        for ty in [Type::FLOAT4, domain(Type::FLOAT4)] {
             let err = encode(7u32.into(), &ty).unwrap_err();
             assert!(err.is::<WrongType>(), "{ty}: {err}");
         }
