@@ -711,6 +711,43 @@ mod test {
     use pretty_assertions::assert_eq;
 
     #[test]
+    #[cfg(feature = "backend-postgres")]
+    fn condition_renders_like_its_expr() {
+        let col = |c: &'static str| Expr::col(c);
+        let any = || Cond::any().add(col("a").eq(1)).add(col("b").is_in([1, 2]));
+        let all = || Cond::all().add(col("c").gt(3)).add(col("d").like("x%"));
+
+        let sql = |c: Cond| {
+            Query::select()
+                .cond_where(c)
+                .to_string(PostgresQueryBuilder)
+        };
+
+        for condition in [
+            Cond::any(),
+            Cond::all().not(),
+            any().not(),
+            Cond::all().add(col("a").eq(1)).not(),
+            Cond::any().add(all()),
+            all().add(any()).add(Expr::cust("x OR y")),
+            Cond::all().add(all()).add(all()).add(any().not()),
+        ] {
+            let expr = Expr::from(condition.clone());
+            assert_eq!(sql(condition), sql(Cond::all().add(expr)));
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "backend-postgres")]
+    fn long_condition_does_not_overflow_the_stack() {
+        let condition = (0..50_000).fold(Cond::any(), |c, i| c.add(Expr::col("a").eq(i)));
+        let sql = Query::select()
+            .cond_where(condition)
+            .to_string(PostgresQueryBuilder);
+        assert_eq!(sql.matches(" OR ").count(), 49_999);
+    }
+
+    #[test]
     #[cfg(feature = "backend-mysql")]
     fn test_blank_condition() {
         let query = Query::select()

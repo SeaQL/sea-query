@@ -52,6 +52,14 @@ fn select_cond_stmt() -> SelectStatement {
     q
 }
 
+fn select_in_list_stmt() -> SelectStatement {
+    let mut q = Query::select();
+    q.column(T::Id).from(T::Table).and_where(
+        Expr::col(Alias::new("email")).is_in((0..1000).map(|i| format!("user-{i}@example.com"))),
+    );
+    q
+}
+
 fn insert_stmt() -> InsertStatement {
     let mut q = Query::insert();
     q.into_table(T::Table)
@@ -119,6 +127,13 @@ fn bench(c: &mut Criterion) {
     });
     c.bench_function("select_cond_build_pg", |b| {
         b.iter(|| black_box(sc.build(PostgresQueryBuilder)))
+    });
+    let sl = select_in_list_stmt();
+    c.bench_function("select_in_list_build_pg", |b| {
+        b.iter(|| black_box(sl.build(PostgresQueryBuilder)))
+    });
+    c.bench_function("select_in_list_to_string_pg", |b| {
+        b.iter(|| black_box(sl.to_string(PostgresQueryBuilder)))
     });
     c.bench_function("select_to_string_pg", |b| {
         b.iter(|| black_box(s.to_string(PostgresQueryBuilder)))

@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(feature = "postgres-array")]
 use crate::ArrayType;
+use crate::backend::query_builder::prepare_expr_view;
 use crate::extension::postgres::*;
 
 impl OperLeftAssocDecider for PostgresQueryBuilder {
@@ -27,6 +28,10 @@ impl PrecedenceDecider for PostgresQueryBuilder {
 impl QueryBuilder for PostgresQueryBuilder {
     fn placeholder(&self) -> (&'static str, bool) {
         ("$", true)
+    }
+
+    fn prepare_condition_where(&self, condition: &Condition, sql: &mut impl SqlWriter) {
+        prepare_expr_view(self, condition.into(), sql);
     }
 
     fn prepare_expr(&self, simple_expr: &Expr, sql: &mut impl SqlWriter) {

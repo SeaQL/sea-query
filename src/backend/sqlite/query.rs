@@ -1,7 +1,12 @@
 use super::*;
+use crate::backend::query_builder::prepare_expr_view;
 use crate::extension::sqlite::SqliteBinOper;
 
 impl QueryBuilder for SqliteQueryBuilder {
+    fn prepare_condition_where(&self, condition: &Condition, sql: &mut impl SqlWriter) {
+        prepare_expr_view(self, condition.into(), sql);
+    }
+
     fn prepare_select_lock(&self, _select_lock: &LockClause, _sql: &mut impl SqlWriter) {
         // SQLite doesn't supports row locking
     }

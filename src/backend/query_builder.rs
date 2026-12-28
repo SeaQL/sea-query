@@ -1,6 +1,6 @@
 use std::{borrow::Cow, fmt, ops::Deref};
 
-use crate::{utils::JoinWrite, *};
+use crate::{expr::ExprView, utils::JoinWrite, *};
 
 const QUOTE: Quote = Quote(b'"', b'"');
 
@@ -475,17 +475,7 @@ pub trait QueryBuilder:
                 self.prepare_tuple(exprs, sql);
             }
             Expr::Unary(op, expr) => {
-                self.prepare_un_oper(op, sql);
-                sql.write_str(" ").unwrap();
-                let drop_expr_paren =
-                    self.inner_expr_well_known_greater_precedence(expr, &(*op).into());
-                if !drop_expr_paren {
-                    sql.write_str("(").unwrap();
-                }
-                self.prepare_expr(expr, sql);
-                if !drop_expr_paren {
-                    sql.write_str(")").unwrap();
-                }
+                prepare_unary_view(self, op, expr.as_ref().into(), sql);
             }
             Expr::FunctionCall(func) => {
                 self.prepare_function_name(&func.func, sql);
@@ -1830,57 +1820,8 @@ pub trait QueryBuilder:
     #[doc(hidden)]
     /// Translate a binary expr to SQL.
     fn binary_expr(&self, left: &Expr, op: &BinOper, right: &Expr, sql: &mut impl SqlWriter) {
-        // If left has higher precedence than op, we can drop parentheses around left
-        let drop_left_higher_precedence =
-            self.inner_expr_well_known_greater_precedence(left, &(*op).into());
-
-        // Figure out if left associativity rules allow us to drop the left parenthesis
-        let drop_left_assoc = left.is_binary()
-            && op == left.get_bin_oper().unwrap()
-            && self.well_known_left_associative(op);
-
-        let left_paren = !drop_left_higher_precedence && !drop_left_assoc;
-        if left_paren {
-            sql.write_str("(").unwrap();
-        }
-        self.prepare_expr(left, sql);
-        if left_paren {
-            sql.write_str(")").unwrap();
-        }
-
-        sql.write_str(" ").unwrap();
-        self.prepare_bin_oper(op, sql);
-        sql.write_str(" ").unwrap();
-
-        // If right has higher precedence than op, we can drop parentheses around right
-        let drop_right_higher_precedence =
-            self.inner_expr_well_known_greater_precedence(right, &(*op).into());
-
-        let op_as_oper = Oper::BinOper(*op);
-        // Due to representation of trinary op between as nested binary ops.
-        let drop_right_between_hack = op_as_oper.is_between()
-            && right.is_binary()
-            && matches!(right.get_bin_oper(), Some(&BinOper::And));
-
-        // Due to representation of trinary op like/not like with optional arg escape as nested binary ops.
-        let drop_right_escape_hack = op_as_oper.is_like()
-            && right.is_binary()
-            && matches!(right.get_bin_oper(), Some(&BinOper::Escape));
-
-        // Due to custom representation of casting AS datatype
-        let drop_right_as_hack = (op == &BinOper::As) && matches!(right, Expr::Custom(_));
-
-        let right_paren = !drop_right_higher_precedence
-            && !drop_right_escape_hack
-            && !drop_right_between_hack
-            && !drop_right_as_hack;
-        if right_paren {
-            sql.write_str("(").unwrap();
-        }
-        self.prepare_expr(right, sql);
-        if right_paren {
-            sql.write_str(")").unwrap();
-        }
+        prepare_left_operand(self, left.into(), op, sql);
+        prepare_right_operand(self, op, right.into(), sql);
     }
 
     fn write_string_quoted(&self, string: &str, buffer: &mut impl Write) {
@@ -2083,6 +2024,125 @@ pub(crate) fn common_inner_expr_well_known_greater_precedence(
     }
 }
 
+/// Render a borrowed expression. The `AND` / `OR` of a [`Condition`] are taken as left-associative
+/// and don't go through `binary_expr`, so only the built-in backends render conditions this way.
+pub(crate) fn prepare_expr_view(
+    builder: &impl QueryBuilder,
+    expr: ExprView,
+    sql: &mut impl SqlWriter,
+) {
+    match expr {
+        ExprView::Expr(expr) => builder.prepare_expr(expr, sql),
+        ExprView::Not(condition) => {
+            prepare_unary_view(builder, &UnOper::Not, ExprView::operands(condition), sql);
+        }
+        ExprView::Logical(first, op, rest) => {
+            // This is a loop because recursion takes a stack frame per operand, which overflows on
+            // long chains.
+            prepare_left_operand(builder, first.into(), &op, sql);
+            for operand in rest {
+                prepare_right_operand(builder, &op, operand.into(), sql);
+            }
+        }
+    }
+}
+
+fn prepare_unary_view(
+    builder: &impl QueryBuilder,
+    op: &UnOper,
+    expr: ExprView,
+    sql: &mut impl SqlWriter,
+) {
+    builder.prepare_un_oper(op, sql);
+    sql.write_str(" ").unwrap();
+    let drop_expr_paren = view_well_known_greater_precedence(builder, expr, &(*op).into());
+    if !drop_expr_paren {
+        sql.write_str("(").unwrap();
+    }
+    prepare_expr_view(builder, expr, sql);
+    if !drop_expr_paren {
+        sql.write_str(")").unwrap();
+    }
+}
+
+fn prepare_left_operand(
+    builder: &impl QueryBuilder,
+    left: ExprView,
+    op: &BinOper,
+    sql: &mut impl SqlWriter,
+) {
+    // If left has higher precedence than op, we can drop parentheses around left
+    let drop_left_higher_precedence =
+        view_well_known_greater_precedence(builder, left, &(*op).into());
+
+    // Figure out if left associativity rules allow us to drop the left parenthesis
+    let drop_left_assoc =
+        left.get_bin_oper() == Some(op) && builder.well_known_left_associative(op);
+
+    let left_paren = !drop_left_higher_precedence && !drop_left_assoc;
+    if left_paren {
+        sql.write_str("(").unwrap();
+    }
+    prepare_expr_view(builder, left, sql);
+    if left_paren {
+        sql.write_str(")").unwrap();
+    }
+}
+
+/// Write the operator and its right operand.
+fn prepare_right_operand(
+    builder: &impl QueryBuilder,
+    op: &BinOper,
+    right: ExprView,
+    sql: &mut impl SqlWriter,
+) {
+    sql.write_str(" ").unwrap();
+    builder.prepare_bin_oper(op, sql);
+    sql.write_str(" ").unwrap();
+
+    // If right has higher precedence than op, we can drop parentheses around right
+    let drop_right_higher_precedence =
+        view_well_known_greater_precedence(builder, right, &(*op).into());
+
+    let op_as_oper = Oper::BinOper(*op);
+    // Due to representation of trinary op between as nested binary ops.
+    let drop_right_between_hack =
+        op_as_oper.is_between() && matches!(right.get_bin_oper(), Some(&BinOper::And));
+
+    // Due to representation of trinary op like/not like with optional arg escape as nested binary ops.
+    let drop_right_escape_hack =
+        op_as_oper.is_like() && matches!(right.get_bin_oper(), Some(&BinOper::Escape));
+
+    // Due to custom representation of casting AS datatype
+    let drop_right_as_hack =
+        (op == &BinOper::As) && matches!(right, ExprView::Expr(Expr::Custom(_)));
+
+    let right_paren = !drop_right_higher_precedence
+        && !drop_right_escape_hack
+        && !drop_right_between_hack
+        && !drop_right_as_hack;
+    if right_paren {
+        sql.write_str("(").unwrap();
+    }
+    prepare_expr_view(builder, right, sql);
+    if right_paren {
+        sql.write_str(")").unwrap();
+    }
+}
+
+fn view_well_known_greater_precedence(
+    builder: &impl QueryBuilder,
+    inner: ExprView,
+    outer_oper: &Oper,
+) -> bool {
+    match inner {
+        ExprView::Expr(expr) => builder.inner_expr_well_known_greater_precedence(expr, outer_oper),
+        // `NOT`, `AND` and `OR` never bind tighter than the operator around them, see
+        // `common_inner_expr_well_known_greater_precedence`.
+        ExprView::Not(_) | ExprView::Logical(..) => false,
+    }
+}
+
 pub(crate) fn common_well_known_left_associative(op: &BinOper) -> bool {
     matches!(
         op,
@@ -2113,7 +2173,7 @@ mod tests {
     #[cfg(feature = "with-chrono")]
     use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 
-    use crate::QueryBuilder;
+    use super::*;
 
     /// [Postgresql reference](https://www.postgresql.org/docs/current/datatype-datetime.html#DATATYPE-DATETIME-INPUT-TIMES)
     ///
@@ -2193,49 +2253,66 @@ mod tests {
         }
     }
 
+    struct CustomBuilder;
+
+    impl OperLeftAssocDecider for CustomBuilder {
+        fn well_known_left_associative(&self, op: &BinOper) -> bool {
+            common_well_known_left_associative(op)
+        }
+    }
+    impl PrecedenceDecider for CustomBuilder {
+        fn inner_expr_well_known_greater_precedence(&self, inner: &Expr, op: &Oper) -> bool {
+            common_inner_expr_well_known_greater_precedence(inner, op)
+        }
+    }
+    impl QuotedBuilder for CustomBuilder {
+        fn quote(&self) -> Quote {
+            QUOTE
+        }
+    }
+    impl EscapeBuilder for CustomBuilder {}
+    impl TableRefBuilder for CustomBuilder {}
+    impl QueryBuilder for CustomBuilder {
+        fn prepare_query_statement(&self, query: &SubQueryStatement, sql: &mut impl SqlWriter) {
+            query.prepare_statement(self, sql);
+        }
+        fn prepare_select_into(&self, _: &SelectInto, _: &mut impl SqlWriter) {}
+        fn prepare_explain_statement(&self, _: &ExplainStatement, _: &mut impl SqlWriter) {}
+        fn prepare_value(&self, _: Value, sql: &mut impl SqlWriter) {
+            sql.write_str("<redacted>").unwrap();
+        }
+        fn binary_expr(&self, left: &Expr, op: &BinOper, right: &Expr, sql: &mut impl SqlWriter) {
+            self.prepare_bin_oper(op, sql);
+            sql.write_str("(").unwrap();
+            self.prepare_expr(left, sql);
+            sql.write_str(", ").unwrap();
+            self.prepare_expr(right, sql);
+            sql.write_str(")").unwrap();
+        }
+    }
+
+    #[test]
+    fn custom_binary_expr_sees_the_operators_of_a_condition() {
+        let any = Cond::any().add(Expr::col("b")).add(Expr::col("c"));
+        let all = Cond::all().add(Expr::col("a")).add(any).add(Expr::col("d"));
+        assert_eq!(
+            Query::select().cond_where(all).to_string(CustomBuilder),
+            r#"SELECT  WHERE AND(AND("a", OR("b", "c")), "d")"#
+        );
+    }
+
     #[test]
     fn custom_prepare_value_sees_every_value() {
-        use crate::*;
-
-        struct Redacting;
-        impl OperLeftAssocDecider for Redacting {
-            fn well_known_left_associative(&self, op: &BinOper) -> bool {
-                common_well_known_left_associative(op)
-            }
-        }
-        impl PrecedenceDecider for Redacting {
-            fn inner_expr_well_known_greater_precedence(&self, inner: &Expr, op: &Oper) -> bool {
-                common_inner_expr_well_known_greater_precedence(inner, op)
-            }
-        }
-        impl QuotedBuilder for Redacting {
-            fn quote(&self) -> Quote {
-                Quote(b'"', b'"')
-            }
-        }
-        impl EscapeBuilder for Redacting {}
-        impl TableRefBuilder for Redacting {}
-        impl QueryBuilder for Redacting {
-            fn prepare_query_statement(&self, query: &SubQueryStatement, sql: &mut impl SqlWriter) {
-                query.prepare_statement(self, sql);
-            }
-            fn prepare_select_into(&self, _: &SelectInto, _: &mut impl SqlWriter) {}
-            fn prepare_explain_statement(&self, _: &ExplainStatement, _: &mut impl SqlWriter) {}
-            fn prepare_value(&self, _: Value, sql: &mut impl SqlWriter) {
-                sql.write_str("<redacted>").unwrap();
-            }
-        }
-
         let query = Query::select()
             .expr(Expr::val("secret"))
             .and_where(Expr::col("a").is_in([1, 2]))
             .limit(3)
             .to_owned();
         let expected =
-            r#"SELECT <redacted> WHERE "a" IN (<redacted>, <redacted>) LIMIT <redacted>"#;
-        assert_eq!(query.to_string(Redacting), expected);
+            r#"SELECT <redacted> WHERE IN("a", (<redacted>, <redacted>)) LIMIT <redacted>"#;
+        assert_eq!(query.to_string(CustomBuilder), expected);
         assert_eq!(
-            query.build(Redacting),
+            query.build(CustomBuilder),
             (expected.to_owned(), Values(vec![]))
         );
     }

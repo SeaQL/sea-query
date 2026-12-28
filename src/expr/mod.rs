@@ -9,9 +9,11 @@
 // It's a mechanical split to manage LoC.
 mod r#enum;
 mod r#trait;
+mod view;
 
 pub use r#enum::Expr;
 pub use r#trait::ExprTrait;
+pub(crate) use view::ExprView;
 
 /// A legacy compatibility alias for [`Expr`].
 ///
