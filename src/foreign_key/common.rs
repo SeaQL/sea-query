@@ -9,6 +9,7 @@ pub struct TableForeignKey {
     pub(crate) columns: Vec<DynIden>,
     pub(crate) ref_columns: Vec<DynIden>,
     pub(crate) on_delete: Option<ForeignKeyAction>,
+    pub(crate) on_delete_columns: Vec<DynIden>,
     pub(crate) on_update: Option<ForeignKeyAction>,
 }
 
@@ -94,6 +95,15 @@ impl TableForeignKey {
         self
     }
 
+    /// Add on delete column for [`ForeignKeyAction::SetDefault`] or [`ForeignKeyAction::SetNull`]. Postgres only.
+    pub fn on_delete_col<T>(&mut self, column: T) -> &mut Self
+    where
+        T: IntoIden,
+    {
+        self.on_delete_columns.push(column.into_iden());
+        self
+    }
+
     /// Set on update action
     pub fn on_update(&mut self, action: ForeignKeyAction) -> &mut Self {
         self.on_update = Some(action);
@@ -137,6 +147,11 @@ impl TableForeignKey {
         self.on_delete
     }
 
+    /// Return the on delete column identifiers.
+    pub fn on_delete_column_idents(&self) -> &[DynIden] {
+        &self.on_delete_columns
+    }
+
     pub fn get_on_update(&self) -> Option<ForeignKeyAction> {
         self.on_update
     }
@@ -149,6 +164,7 @@ impl TableForeignKey {
             columns: std::mem::take(&mut self.columns),
             ref_columns: std::mem::take(&mut self.ref_columns),
             on_delete: self.on_delete.take(),
+            on_delete_columns: std::mem::take(&mut self.on_delete_columns),
             on_update: self.on_update.take(),
         }
     }

@@ -158,6 +158,26 @@ impl ForeignKeyCreateStatement {
         self
     }
 
+    /// Add on delete column for [`ForeignKeyAction::SetDefault`] or [`ForeignKeyAction::SetNull`]. Postgres only.
+    pub fn on_delete_col<T>(&mut self, column: T) -> &mut Self
+    where
+        T: IntoIden,
+    {
+        self.foreign_key.on_delete_col(column);
+        self
+    }
+
+    /// Set on delete columns for [`ForeignKeyAction::SetDefault`] or [`ForeignKeyAction::SetNull`]. Postgres only.
+    pub fn on_delete_columns<C>(&mut self, columns: C) -> &mut Self
+    where
+        C: IdenList,
+    {
+        for col in columns.into_iter() {
+            self.foreign_key.on_delete_col(col);
+        }
+        self
+    }
+
     /// Set on update action
     pub fn on_update(&mut self, action: ForeignKeyAction) -> &mut Self {
         self.foreign_key.on_update(action);

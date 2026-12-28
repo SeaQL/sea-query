@@ -88,6 +88,25 @@ impl ForeignKeyBuilder for PostgresQueryBuilder {
         if let Some(foreign_key_action) = &create.foreign_key.on_delete {
             sql.write_str(" ON DELETE ").unwrap();
             self.prepare_foreign_key_action(foreign_key_action, sql);
+
+            if !create.foreign_key.on_delete_columns.is_empty() {
+                sql.write_str(" (").unwrap();
+
+                let mut cols = create.foreign_key.on_delete_columns.iter();
+
+                join_io!(
+                    cols,
+                    col,
+                    join {
+                        sql.write_str(", ").unwrap();
+                    },
+                    do {
+                        self.prepare_iden(col, sql);
+                    }
+                );
+
+                sql.write_str(")").unwrap();
+            }
         }
 
         if let Some(foreign_key_action) = &create.foreign_key.on_update {
