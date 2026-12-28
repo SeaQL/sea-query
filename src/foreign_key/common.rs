@@ -92,24 +92,19 @@ impl TableForeignKey {
     /// Set on delete action
     pub fn on_delete(&mut self, action: ForeignKeyAction) -> &mut Self {
         self.on_delete = Some(action);
+        self.on_delete_columns.clear();
         self
     }
 
     /// Set on delete column to [`ForeignKeyAction::SetDefault`] with a subset of columns. Postgres only.
-    pub fn on_delete_set_default<C>(&mut self, columns: C) -> &mut Self
-    where
-        C: IdenList,
-    {
+    pub fn on_delete_set_default(&mut self, columns: impl IdenList) -> &mut Self {
         self.on_delete = Some(ForeignKeyAction::SetDefault);
         self.on_delete_columns = columns.into_iter().collect();
         self
     }
 
     /// Set on delete column to [`ForeignKeyAction::SetNull`] with a subset of columns. Postgres only.
-    pub fn on_delete_set_null<C>(&mut self, columns: C) -> &mut Self
-    where
-        C: IdenList,
-    {
+    pub fn on_delete_set_null(&mut self, columns: impl IdenList) -> &mut Self {
         self.on_delete = Some(ForeignKeyAction::SetNull);
         self.on_delete_columns = columns.into_iter().collect();
         self
