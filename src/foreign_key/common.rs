@@ -8,8 +8,7 @@ pub struct TableForeignKey {
     pub(crate) ref_table: Option<TableRef>,
     pub(crate) columns: Vec<DynIden>,
     pub(crate) ref_columns: Vec<DynIden>,
-    pub(crate) on_delete: Option<ForeignKeyAction>,
-    pub(crate) on_delete_columns: Vec<DynIden>,
+    pub(crate) on_delete: Option<(ForeignKeyAction, Vec<DynIden>)>,
     pub(crate) on_update: Option<ForeignKeyAction>,
 }
 
@@ -91,22 +90,19 @@ impl TableForeignKey {
 
     /// Set on delete action
     pub fn on_delete(&mut self, action: ForeignKeyAction) -> &mut Self {
-        self.on_delete = Some(action);
-        self.on_delete_columns.clear();
+        self.on_delete = Some((action, vec![]));
         self
     }
 
     /// Set on delete column to [`ForeignKeyAction::SetDefault`] with a subset of columns. Postgres only.
     pub fn on_delete_set_default(&mut self, columns: impl IdenList) -> &mut Self {
-        self.on_delete = Some(ForeignKeyAction::SetDefault);
-        self.on_delete_columns = columns.into_iter().collect();
+        self.on_delete = Some((ForeignKeyAction::SetDefault, columns.into_iter().collect()));
         self
     }
 
     /// Set on delete column to [`ForeignKeyAction::SetNull`] with a subset of columns. Postgres only.
     pub fn on_delete_set_null(&mut self, columns: impl IdenList) -> &mut Self {
-        self.on_delete = Some(ForeignKeyAction::SetNull);
-        self.on_delete_columns = columns.into_iter().collect();
+        self.on_delete = Some((ForeignKeyAction::SetNull, columns.into_iter().collect()));
         self
     }
 
@@ -149,13 +145,8 @@ impl TableForeignKey {
         &self.ref_columns
     }
 
-    pub fn get_on_delete(&self) -> Option<ForeignKeyAction> {
-        self.on_delete
-    }
-
-    /// Return the on delete column identifiers.
-    pub fn on_delete_column_idents(&self) -> &[DynIden] {
-        &self.on_delete_columns
+    pub fn get_on_delete(&self) -> Option<&(ForeignKeyAction, Vec<DynIden>)> {
+        self.on_delete.as_ref()
     }
 
     pub fn get_on_update(&self) -> Option<ForeignKeyAction> {
@@ -170,7 +161,6 @@ impl TableForeignKey {
             columns: std::mem::take(&mut self.columns),
             ref_columns: std::mem::take(&mut self.ref_columns),
             on_delete: self.on_delete.take(),
-            on_delete_columns: std::mem::take(&mut self.on_delete_columns),
             on_update: self.on_update.take(),
         }
     }

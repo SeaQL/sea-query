@@ -159,19 +159,13 @@ impl ForeignKeyCreateStatement {
     }
 
     /// Set on delete column to [`ForeignKeyAction::SetDefault`] with a subset of columns. Postgres only.
-    pub fn on_delete_set_default<C>(&mut self, columns: C) -> &mut Self
-    where
-        C: IdenList,
-    {
+    pub fn on_delete_set_default(&mut self, columns: impl IdenList) -> &mut Self {
         self.foreign_key.on_delete_set_default(columns);
         self
     }
 
     /// Set on delete column to [`ForeignKeyAction::SetNull`] with a subset of columns. Postgres only.
-    pub fn on_delete_set_null<C>(&mut self, columns: C) -> &mut Self
-    where
-        C: IdenList,
-    {
+    pub fn on_delete_set_null(&mut self, columns: impl IdenList) -> &mut Self {
         self.foreign_key.on_delete_set_null(columns);
         self
     }

@@ -82,11 +82,11 @@ impl ForeignKeyBuilder for SqliteQueryBuilder {
 
         sql.write_str(")").unwrap();
 
-        if let Some(foreign_key_action) = &create.foreign_key.on_delete {
+        if let Some((action, action_columns)) = &create.foreign_key.on_delete {
             sql.write_str(" ON DELETE ").unwrap();
-            self.prepare_foreign_key_action(foreign_key_action, sql);
+            self.prepare_foreign_key_action(action, sql);
 
-            if !create.foreign_key.on_delete_columns.is_empty() {
+            if !action_columns.is_empty() {
                 panic!("Sqlite does not support setting a subset of columns for ON DELETE actions");
             }
         }
