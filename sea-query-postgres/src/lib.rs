@@ -266,9 +266,9 @@ fn value_to_postgres_type(value: &Value) -> Type {
         #[cfg(feature = "with-chrono")]
         Value::ChronoDateTime(_) => Type::TIMESTAMP,
         #[cfg(feature = "with-chrono")]
-        Value::ChronoDateTimeUtc(_) => Type::TIMESTAMP,
+        Value::ChronoDateTimeUtc(_) => Type::TIMESTAMPTZ,
         #[cfg(feature = "with-chrono")]
-        Value::ChronoDateTimeLocal(_) => Type::TIMESTAMP,
+        Value::ChronoDateTimeLocal(_) => Type::TIMESTAMPTZ,
         #[cfg(feature = "with-chrono")]
         Value::ChronoDateTimeWithTimeZone(_) => Type::TIMESTAMPTZ,
         #[cfg(feature = "with-time")]
@@ -337,9 +337,9 @@ fn array_type_to_pg_type(ty: &ArrayType) -> Type {
         #[cfg(feature = "with-chrono")]
         ArrayType::ChronoDateTime => Type::TIMESTAMP_ARRAY,
         #[cfg(feature = "with-chrono")]
-        ArrayType::ChronoDateTimeUtc => Type::TIMESTAMP_ARRAY,
+        ArrayType::ChronoDateTimeUtc => Type::TIMESTAMPTZ_ARRAY,
         #[cfg(feature = "with-chrono")]
-        ArrayType::ChronoDateTimeLocal => Type::TIMESTAMP_ARRAY,
+        ArrayType::ChronoDateTimeLocal => Type::TIMESTAMPTZ_ARRAY,
         #[cfg(feature = "with-chrono")]
         ArrayType::ChronoDateTimeWithTimeZone => Type::TIMESTAMPTZ_ARRAY,
         #[cfg(feature = "with-time")]
@@ -382,10 +382,13 @@ fn array_type_to_pg_type(ty: &ArrayType) -> Type {
     }
 }
 
-#[cfg(all(test, feature = "postgres-array"))]
+#[cfg(all(test, any(feature = "postgres-array", feature = "with-chrono")))]
 mod tests {
     use super::*;
+    #[cfg(feature = "with-chrono")]
+    use sea_query::{ValueType, prelude::*};
 
+    #[cfg(feature = "postgres-array")]
     #[test]
     fn array_matches_postgres_types() {
         let encode = |value: &dyn ToSql, ty: &Type| {
@@ -409,5 +412,21 @@ mod tests {
         for ty in [Type::INT2_ARRAY, Type::INT2_VECTOR] {
             assert_eq!(encode(&array, &ty).unwrap(), encode(&ints, &ty).unwrap());
         }
+    }
+
+    #[cfg(feature = "with-chrono")]
+    #[test]
+    fn date_times_with_an_offset_are_timestamptz() {
+        fn check<T: ValueType>(value: Value) {
+            assert_eq!(value_to_postgres_type(&value), Type::TIMESTAMPTZ);
+            #[cfg(feature = "postgres-array")]
+            assert_eq!(
+                value_to_postgres_type(&Value::Array(T::array_type(), None)),
+                Type::TIMESTAMPTZ_ARRAY
+            );
+        }
+        check::<DateTime<Utc>>(Value::ChronoDateTimeUtc(None));
+        check::<DateTime<Local>>(Value::ChronoDateTimeLocal(None));
+        check::<DateTime<FixedOffset>>(Value::ChronoDateTimeWithTimeZone(None));
     }
 }
