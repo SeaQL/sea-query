@@ -6,7 +6,11 @@ mod numeric;
 use std::error::Error;
 
 use bytes::BytesMut;
+#[cfg(feature = "postgres-array")]
+use postgres_protocol::types::{self, ArrayDimension};
 use postgres_types::{IsNull, ToSql, Type, to_sql_checked};
+#[cfg(feature = "postgres-array")]
+use postgres_types::{Kind, WrongType};
 
 use sea_query::{ArrayType, OptionEnum, QueryBuilder, Value, query::*};
 
@@ -68,7 +72,7 @@ impl ToSql for PostgresValue {
         ty: &Type,
         out: &mut BytesMut,
     ) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
-        PostgresValueRef(&self.0).to_sql(ty, out)
+        value_to_sql(&self.0, ty, out)
     }
 
     fn accepts(_ty: &Type) -> bool {
@@ -78,145 +82,160 @@ impl ToSql for PostgresValue {
     to_sql_checked!();
 }
 
-/// Lets the elements of an array be encoded in place.
-#[derive(Debug)]
-struct PostgresValueRef<'a>(&'a Value);
-
-impl ToSql for PostgresValueRef<'_> {
-    fn to_sql(
-        &self,
-        ty: &Type,
-        out: &mut BytesMut,
-    ) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
-        macro_rules! to_sql {
-            ( $v: expr, $ty: ty ) => {
-                $v.map(|v| v as $ty).as_ref().to_sql(ty, out)
-            };
+fn value_to_sql(
+    value: &Value,
+    ty: &Type,
+    out: &mut BytesMut,
+) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
+    macro_rules! to_sql {
+        ( $v: expr, $ty: ty ) => {
+            $v.map(|v| v as $ty).as_ref().to_sql(ty, out)
+        };
+    }
+    match value {
+        Value::Bool(v) => to_sql!(v, bool),
+        Value::TinyInt(v) => to_sql!(v, i8),
+        Value::SmallInt(v) => to_sql!(v, i16),
+        Value::Int(v) => to_sql!(v, i32),
+        Value::BigInt(v) => to_sql!(v, i64),
+        Value::TinyUnsigned(v) => to_sql!(v, u32),
+        Value::SmallUnsigned(v) => to_sql!(v, u32),
+        Value::Unsigned(v) => to_sql!(v, u32),
+        Value::BigUnsigned(v) => to_sql!(v, i64),
+        Value::Float(v) => to_sql!(v, f32),
+        Value::Double(v) => to_sql!(v, f64),
+        Value::String(v) => v.as_deref().to_sql(ty, out),
+        Value::Enum(v) => match v {
+            OptionEnum::Some(v) => Some(v.value.as_ref()).to_sql(ty, out),
+            OptionEnum::None(_) => Option::<&str>::None.to_sql(ty, out),
+        },
+        Value::Char(v) => v.map(|v| v.to_string()).to_sql(ty, out),
+        Value::Bytes(v) => v.as_deref().to_sql(ty, out),
+        #[cfg(feature = "with-json")]
+        Value::Json(v) => v.as_deref().to_sql(ty, out),
+        #[cfg(feature = "with-chrono")]
+        Value::ChronoDate(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-chrono")]
+        Value::ChronoTime(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-chrono")]
+        Value::ChronoDateTime(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-chrono")]
+        Value::ChronoDateTimeUtc(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-chrono")]
+        Value::ChronoDateTimeLocal(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-chrono")]
+        Value::ChronoDateTimeWithTimeZone(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-time")]
+        Value::TimeDate(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-time")]
+        Value::TimeTime(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-time")]
+        Value::TimeDateTime(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-time")]
+        Value::TimeDateTimeWithTimeZone(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-jiff-0_2")]
+        Value::JiffDate(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-jiff-0_2")]
+        Value::JiffTime(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-jiff-0_2")]
+        Value::JiffDateTime(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-jiff-0_2")]
+        Value::JiffTimestamp(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-jiff-1")]
+        Value::Jiff1Date(_)
+        | Value::Jiff1Time(_)
+        | Value::Jiff1DateTime(_)
+        | Value::Jiff1Timestamp(_) => {
+            Err("postgres-types does not support encoding Jiff 1 values".into())
         }
-        match self.0 {
-            Value::Bool(v) => to_sql!(v, bool),
-            Value::TinyInt(v) => to_sql!(v, i8),
-            Value::SmallInt(v) => to_sql!(v, i16),
-            Value::Int(v) => to_sql!(v, i32),
-            Value::BigInt(v) => to_sql!(v, i64),
-            Value::TinyUnsigned(v) => to_sql!(v, u32),
-            Value::SmallUnsigned(v) => to_sql!(v, u32),
-            Value::Unsigned(v) => to_sql!(v, u32),
-            Value::BigUnsigned(v) => to_sql!(v, i64),
-            Value::Float(v) => to_sql!(v, f32),
-            Value::Double(v) => to_sql!(v, f64),
-            Value::String(v) => v.as_deref().to_sql(ty, out),
-            Value::Enum(v) => match v {
-                OptionEnum::Some(v) => Some(v.value.as_ref()).to_sql(ty, out),
-                OptionEnum::None(_) => Option::<&str>::None.to_sql(ty, out),
-            },
-            Value::Char(v) => v.map(|v| v.to_string()).to_sql(ty, out),
-            Value::Bytes(v) => v.as_deref().to_sql(ty, out),
-            #[cfg(feature = "with-json")]
-            Value::Json(v) => v.as_deref().to_sql(ty, out),
-            #[cfg(feature = "with-chrono")]
-            Value::ChronoDate(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-chrono")]
-            Value::ChronoTime(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-chrono")]
-            Value::ChronoDateTime(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-chrono")]
-            Value::ChronoDateTimeUtc(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-chrono")]
-            Value::ChronoDateTimeLocal(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-chrono")]
-            Value::ChronoDateTimeWithTimeZone(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-time")]
-            Value::TimeDate(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-time")]
-            Value::TimeTime(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-time")]
-            Value::TimeDateTime(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-time")]
-            Value::TimeDateTimeWithTimeZone(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-jiff-0_2")]
-            Value::JiffDate(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-jiff-0_2")]
-            Value::JiffTime(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-jiff-0_2")]
-            Value::JiffDateTime(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-jiff-0_2")]
-            Value::JiffTimestamp(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-jiff-1")]
-            Value::Jiff1Date(_)
-            | Value::Jiff1Time(_)
-            | Value::Jiff1DateTime(_)
-            | Value::Jiff1Timestamp(_) => {
-                Err("postgres-types does not support encoding Jiff 1 values".into())
-            }
-            #[cfg(feature = "with-rust_decimal")]
-            Value::Decimal(v) => v.to_sql(ty, out),
-            #[cfg(feature = "with-bigdecimal")]
-            Value::BigDecimal(None) => Ok(IsNull::Yes),
-            #[cfg(feature = "with-bigdecimal")]
-            Value::BigDecimal(Some(v)) if *ty == Type::NUMERIC => {
-                numeric::to_sql(v, out)?;
-                Ok(IsNull::No)
-            }
-            #[cfg(feature = "with-bigdecimal")]
-            Value::BigDecimal(Some(v)) if *ty == Type::FLOAT8 => {
-                use bigdecimal::ToPrimitive;
-                v.to_f64()
-                    .ok_or("BigDecimal cannot be converted to f64")?
-                    .to_sql(ty, out)
-            }
-            #[cfg(feature = "with-bigdecimal")]
-            Value::BigDecimal(Some(_)) => {
-                Err(postgres_types::WrongType::new::<bigdecimal::BigDecimal>(ty.clone()).into())
-            }
-            #[cfg(feature = "with-uuid")]
-            Value::Uuid(v) => v.to_sql(ty, out),
-            #[cfg(all(feature = "postgres-array", feature = "with-jiff-1"))]
-            Value::Array(
-                ArrayType::Jiff1Date
-                | ArrayType::Jiff1Time
-                | ArrayType::Jiff1DateTime
-                | ArrayType::Jiff1Timestamp,
-                _,
-            ) => Err("postgres-types does not support encoding Jiff 1 arrays".into()),
-            #[cfg(feature = "postgres-array")]
-            Value::Array(_, Some(v)) => v
-                .iter()
-                .map(PostgresValueRef)
-                .collect::<Vec<_>>()
-                .to_sql(ty, out),
-            #[cfg(feature = "postgres-array")]
-            Value::Array(_, None) => Ok(IsNull::Yes),
-            #[cfg(feature = "postgres-vector")]
-            Value::Vector(Some(v)) => v.to_sql(ty, out),
-            #[cfg(feature = "postgres-vector")]
-            Value::Vector(None) => Ok(IsNull::Yes),
-            #[cfg(feature = "with-ipnetwork")]
-            Value::IpNetwork(v) => {
-                use cidr::IpCidr;
-                v.map(|v| {
-                    IpCidr::new(v.network(), v.prefix())
-                        .expect("Fail to convert IpNetwork to IpCidr")
-                })
+        #[cfg(feature = "with-rust_decimal")]
+        Value::Decimal(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-bigdecimal")]
+        Value::BigDecimal(None) => Ok(IsNull::Yes),
+        #[cfg(feature = "with-bigdecimal")]
+        Value::BigDecimal(Some(v)) if *ty == Type::NUMERIC => {
+            numeric::to_sql(v, out)?;
+            Ok(IsNull::No)
+        }
+        #[cfg(feature = "with-bigdecimal")]
+        Value::BigDecimal(Some(v)) if *ty == Type::FLOAT8 => {
+            use bigdecimal::ToPrimitive;
+            v.to_f64()
+                .ok_or("BigDecimal cannot be converted to f64")?
                 .to_sql(ty, out)
-            }
-            #[cfg(feature = "with-mac_address")]
-            Value::MacAddress(v) => {
-                use eui48::MacAddress;
-                v.map(|v| MacAddress::new(v.bytes())).to_sql(ty, out)
-            }
-            #[cfg(feature = "postgres-range")]
-            Value::Range(None) => Ok(IsNull::Yes),
-            #[cfg(feature = "postgres-range")]
-            Value::Range(Some(v)) => v.to_sql(ty, out),
         }
+        #[cfg(feature = "with-bigdecimal")]
+        Value::BigDecimal(Some(_)) => {
+            Err(postgres_types::WrongType::new::<bigdecimal::BigDecimal>(ty.clone()).into())
+        }
+        #[cfg(feature = "with-uuid")]
+        Value::Uuid(v) => v.to_sql(ty, out),
+        #[cfg(all(feature = "postgres-array", feature = "with-jiff-1"))]
+        Value::Array(
+            ArrayType::Jiff1Date
+            | ArrayType::Jiff1Time
+            | ArrayType::Jiff1DateTime
+            | ArrayType::Jiff1Timestamp,
+            _,
+        ) => Err("postgres-types does not support encoding Jiff 1 arrays".into()),
+        #[cfg(feature = "postgres-array")]
+        Value::Array(_, Some(v)) => array_to_sql(v, ty, out),
+        #[cfg(feature = "postgres-array")]
+        Value::Array(_, None) => Ok(IsNull::Yes),
+        #[cfg(feature = "postgres-vector")]
+        Value::Vector(Some(v)) => v.to_sql(ty, out),
+        #[cfg(feature = "postgres-vector")]
+        Value::Vector(None) => Ok(IsNull::Yes),
+        #[cfg(feature = "with-ipnetwork")]
+        Value::IpNetwork(v) => {
+            use cidr::IpCidr;
+            v.map(|v| {
+                IpCidr::new(v.network(), v.prefix()).expect("Fail to convert IpNetwork to IpCidr")
+            })
+            .to_sql(ty, out)
+        }
+        #[cfg(feature = "with-mac_address")]
+        Value::MacAddress(v) => {
+            use eui48::MacAddress;
+            v.map(|v| MacAddress::new(v.bytes())).to_sql(ty, out)
+        }
+        #[cfg(feature = "postgres-range")]
+        Value::Range(None) => Ok(IsNull::Yes),
+        #[cfg(feature = "postgres-range")]
+        Value::Range(Some(v)) => v.to_sql(ty, out),
     }
+}
 
-    fn accepts(_ty: &Type) -> bool {
-        true
-    }
-
-    to_sql_checked!();
+#[cfg(feature = "postgres-array")]
+fn array_to_sql(
+    values: &[Value],
+    ty: &Type,
+    out: &mut BytesMut,
+) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
+    let Kind::Array(member) = ty.kind() else {
+        return Err(WrongType::new::<Vec<Value>>(ty.clone()).into());
+    };
+    let dimension = ArrayDimension {
+        len: values.len().try_into()?,
+        // Postgres requires these two to be zero-indexed.
+        lower_bound: match *ty {
+            Type::OID_VECTOR | Type::INT2_VECTOR => 0,
+            _ => 1,
+        },
+    };
+    types::array_to_sql(
+        Some(dimension),
+        member.oid(),
+        values,
+        |value, out| {
+            Ok(match value_to_sql(value, member, out)? {
+                IsNull::Yes => postgres_protocol::IsNull::Yes,
+                IsNull::No => postgres_protocol::IsNull::No,
+            })
+        },
+        out,
+    )?;
+    Ok(IsNull::No)
 }
 
 fn value_to_postgres_type(value: &Value) -> Type {
@@ -360,5 +379,35 @@ fn array_type_to_pg_type(ty: &ArrayType) -> Type {
         ArrayType::Enum(_) => Type::TEXT_ARRAY,
         #[cfg(feature = "postgres-range")]
         ArrayType::Range => Type::INT8_RANGE_ARRAY,
+    }
+}
+
+#[cfg(all(test, feature = "postgres-array"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn array_matches_postgres_types() {
+        let encode = |value: &dyn ToSql, ty: &Type| {
+            let mut out = BytesMut::new();
+            value.to_sql_checked(ty, &mut out).map(|_| out)
+        };
+
+        let strings = vec![Some("a".to_owned()), None, Some(String::new())];
+        let array = PostgresValue(Value::Array(
+            ArrayType::String,
+            Some(Box::new(strings.iter().cloned().map(Value::from).collect())),
+        ));
+        assert_eq!(
+            encode(&array, &Type::TEXT_ARRAY).unwrap(),
+            encode(&strings, &Type::TEXT_ARRAY).unwrap()
+        );
+        assert!(encode(&array, &Type::TEXT).is_err());
+
+        let ints = vec![1i16, 2];
+        let array = PostgresValue(ints.clone().into());
+        for ty in [Type::INT2_ARRAY, Type::INT2_VECTOR] {
+            assert_eq!(encode(&array, &ty).unwrap(), encode(&ints, &ty).unwrap());
+        }
     }
 }
