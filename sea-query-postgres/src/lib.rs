@@ -5,12 +5,10 @@ mod numeric;
 
 use std::error::Error;
 
-use bytes::BytesMut;
+use bytes::{BufMut, BytesMut};
 #[cfg(feature = "postgres-array")]
 use postgres_protocol::types::{self, ArrayDimension};
-use postgres_types::{IsNull, ToSql, Type, to_sql_checked};
-#[cfg(feature = "postgres-array")]
-use postgres_types::{Kind, WrongType};
+use postgres_types::{IsNull, Kind, ToSql, Type, WrongType, to_sql_checked};
 
 use sea_query::{ArrayType, OptionEnum, QueryBuilder, Value, query::*};
 
@@ -98,10 +96,10 @@ fn value_to_sql(
         Value::SmallInt(v) => to_sql!(v, i16),
         Value::Int(v) => to_sql!(v, i32),
         Value::BigInt(v) => to_sql!(v, i64),
-        Value::TinyUnsigned(v) => to_sql!(v, u32),
-        Value::SmallUnsigned(v) => to_sql!(v, u32),
-        Value::Unsigned(v) => to_sql!(v, u32),
-        Value::BigUnsigned(v) => to_sql!(v, i64),
+        Value::TinyUnsigned(v) => unsigned_to_sql(v.map(u64::from), ty, out),
+        Value::SmallUnsigned(v) => unsigned_to_sql(v.map(u64::from), ty, out),
+        Value::Unsigned(v) => unsigned_to_sql(v.map(u64::from), ty, out),
+        Value::BigUnsigned(v) => unsigned_to_sql(*v, ty, out),
         Value::Float(v) => to_sql!(v, f32),
         Value::Double(v) => to_sql!(v, f64),
         Value::String(v) => v.as_deref().to_sql(ty, out),
@@ -238,6 +236,70 @@ fn array_to_sql(
     Ok(IsNull::No)
 }
 
+/// Postgres has no unsigned integers, so the width has to follow the parameter type.
+fn unsigned_to_sql(
+    v: Option<u64>,
+    ty: &Type,
+    out: &mut BytesMut,
+) -> Result<IsNull, Box<dyn Error + Sync + Send>> {
+    let Some(v) = v else {
+        return Ok(IsNull::Yes);
+    };
+    match *ty {
+        Type::INT2 => i16::try_from(v)?.to_sql(ty, out),
+        Type::INT4 => i32::try_from(v)?.to_sql(ty, out),
+        Type::INT8 => i64::try_from(v)?.to_sql(ty, out),
+        Type::XID8 => {
+            out.put_u64(v);
+            Ok(IsNull::No)
+        }
+        Type::NUMERIC => {
+            u64_to_numeric(v, out);
+            Ok(IsNull::No)
+        }
+        Type::OID
+        | Type::REGCLASS
+        | Type::REGCOLLATION
+        | Type::REGCONFIG
+        | Type::REGDICTIONARY
+        | Type::REGNAMESPACE
+        | Type::REGOPER
+        | Type::REGOPERATOR
+        | Type::REGPROC
+        | Type::REGPROCEDURE
+        | Type::REGROLE
+        | Type::REGTYPE
+        | Type::XID
+        | Type::CID => u32::try_from(v)?.to_sql(ty, out),
+        _ => match ty.kind() {
+            Kind::Domain(base) => unsigned_to_sql(Some(v), base, out),
+            _ => Err(Box::new(WrongType::new::<u64>(ty.clone()))),
+        },
+    }
+}
+
+/// Encode a `u64` in PostgreSQL's binary `numeric` format.
+fn u64_to_numeric(mut v: u64, out: &mut BytesMut) {
+    // Least significant first. `u64::MAX` has five base-10000 digits.
+    let mut digits = [0i16; 5];
+    let mut len = 0;
+    while v > 0 {
+        digits[len] = (v % 10_000) as i16;
+        v /= 10_000;
+        len += 1;
+    }
+    let trailing_zeros = digits[..len].iter().take_while(|d| **d == 0).count();
+    let digits = &digits[trailing_zeros..len];
+
+    out.put_u16(digits.len() as u16);
+    out.put_i16(len.saturating_sub(1) as i16); // weight of the first digit
+    out.put_u16(0); // positive
+    out.put_u16(0); // display scale
+    for digit in digits.iter().rev() {
+        out.put_i16(*digit);
+    }
+}
+
 fn value_to_postgres_type(value: &Value) -> Type {
     match value {
         Value::Bool(_) => Type::BOOL,
@@ -248,7 +310,7 @@ fn value_to_postgres_type(value: &Value) -> Type {
         Value::Int(_) => Type::INT4,
         Value::BigInt(_) => Type::INT8,
         Value::Unsigned(_) => Type::INT8,
-        Value::BigUnsigned(_) => Type::NUMERIC,
+        Value::BigUnsigned(_) => Type::INT8,
         Value::Float(_) => Type::FLOAT4,
         Value::Double(_) => Type::FLOAT8,
         Value::String(_) => Type::TEXT,
@@ -322,7 +384,7 @@ fn array_type_to_pg_type(ty: &ArrayType) -> Type {
         ArrayType::Int => Type::INT4_ARRAY,
         ArrayType::Unsigned => Type::INT8_ARRAY,
         ArrayType::BigInt => Type::INT8_ARRAY,
-        ArrayType::BigUnsigned => Type::NUMERIC_ARRAY,
+        ArrayType::BigUnsigned => Type::INT8_ARRAY,
         ArrayType::Float => Type::FLOAT4_ARRAY,
         ArrayType::Double => Type::FLOAT8_ARRAY,
         ArrayType::String => Type::TEXT_ARRAY,
@@ -382,11 +444,21 @@ fn array_type_to_pg_type(ty: &ArrayType) -> Type {
     }
 }
 
-#[cfg(all(test, any(feature = "postgres-array", feature = "with-chrono")))]
+#[cfg(test)]
 mod tests {
     use super::*;
     #[cfg(feature = "with-chrono")]
     use sea_query::{ValueType, prelude::*};
+
+    fn encode(value: Value, ty: &Type) -> Result<Vec<u8>, Box<dyn Error + Sync + Send>> {
+        let mut out = BytesMut::new();
+        PostgresValue(value).to_sql(ty, &mut out)?;
+        Ok(out.to_vec())
+    }
+
+    fn domain(base: Type) -> Type {
+        Type::new("d".into(), 0, Kind::Domain(base), "public".into())
+    }
 
     #[cfg(feature = "postgres-array")]
     #[test]
@@ -411,6 +483,51 @@ mod tests {
         let array = PostgresValue(ints.clone().into());
         for ty in [Type::INT2_ARRAY, Type::INT2_VECTOR] {
             assert_eq!(encode(&array, &ty).unwrap(), encode(&ints, &ty).unwrap());
+        }
+    }
+
+    #[test]
+    fn unsigned_values_match_the_parameter_width() {
+        for (value, ty, expected) in [
+            (Value::from(7u8), Type::INT2, &7i16.to_be_bytes()[..]),
+            (7u16.into(), Type::INT8, &7i64.to_be_bytes()),
+            (7u32.into(), Type::INT8, &7i64.to_be_bytes()),
+            (7u64.into(), Type::INT4, &7i32.to_be_bytes()),
+            (7u64.into(), Type::OID, &7u32.to_be_bytes()),
+            (u64::MAX.into(), Type::XID8, &u64::MAX.to_be_bytes()),
+            (7u32.into(), domain(Type::INT8), &7i64.to_be_bytes()),
+        ] {
+            assert_eq!(encode(value, &ty).unwrap(), expected, "{ty}");
+        }
+        assert_eq!(value_to_postgres_type(&7u64.into()), Type::INT8);
+    }
+
+    #[test]
+    fn unsigned_values_out_of_range_are_an_error() {
+        assert!(encode(40_000u16.into(), &Type::INT2).is_err());
+        assert!(encode(u64::MAX.into(), &Type::INT8).is_err());
+        assert!(encode(u64::MAX.into(), &Type::OID).is_err());
+    }
+
+    #[test]
+    fn numeric_takes_the_full_u64_range() {
+        // Digit count, weight, sign, display scale, then the base-10000 digits.
+        for (v, expected) in [
+            (0u64, &[0i16, 0, 0, 0][..]),
+            (10_000, &[1, 1, 0, 0, 1]),
+            (1_0000_0002, &[3, 2, 0, 0, 1, 0, 2]),
+            (u64::MAX, &[5, 4, 0, 0, 1844, 6744, 737, 955, 1615]),
+        ] {
+            let expected: Vec<u8> = expected.iter().flat_map(|n| n.to_be_bytes()).collect();
+            assert_eq!(encode(v.into(), &Type::NUMERIC).unwrap(), expected, "{v}");
+        }
+    }
+
+    #[test]
+    fn unsigned_values_reject_other_types() {
+        for ty in [Type::FLOAT4, domain(Type::FLOAT4)] {
+            let err = encode(7u32.into(), &ty).unwrap_err();
+            assert!(err.is::<WrongType>(), "{ty}: {err}");
         }
     }
 
