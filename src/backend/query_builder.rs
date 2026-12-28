@@ -1,6 +1,6 @@
 use std::{borrow::Cow, fmt, ops::Deref};
 
-use crate::{utils::JoinWrite, *};
+use crate::{expr::ExprView, utils::JoinWrite, *};
 
 const QUOTE: Quote = Quote(b'"', b'"');
 
@@ -475,17 +475,7 @@ pub trait QueryBuilder:
                 self.prepare_tuple(exprs, sql);
             }
             Expr::Unary(op, expr) => {
-                self.prepare_un_oper(op, sql);
-                sql.write_str(" ").unwrap();
-                let drop_expr_paren =
-                    self.inner_expr_well_known_greater_precedence(expr, &(*op).into());
-                if !drop_expr_paren {
-                    sql.write_str("(").unwrap();
-                }
-                self.prepare_expr(expr, sql);
-                if !drop_expr_paren {
-                    sql.write_str(")").unwrap();
-                }
+                prepare_unary_view(self, op, expr.as_ref().into(), sql);
             }
             Expr::FunctionCall(func) => {
                 self.prepare_function_name(&func.func, sql);
@@ -1756,23 +1746,7 @@ pub trait QueryBuilder:
     #[doc(hidden)]
     /// Translate part of a condition to part of a "WHERE" clause.
     fn prepare_condition_where(&self, condition: &Condition, sql: &mut impl SqlWriter) {
-        if condition.negate {
-            self.prepare_un_oper(&UnOper::Not, sql);
-            sql.write_str(" ").unwrap();
-            let paren = !self.inner_expr_well_known_greater_precedence(
-                &condition_outline(condition, false),
-                &UnOper::Not.into(),
-            );
-            if paren {
-                sql.write_str("(").unwrap();
-            }
-            prepare_condition_operands(self, condition, sql);
-            if paren {
-                sql.write_str(")").unwrap();
-            }
-        } else {
-            prepare_condition_operands(self, condition, sql);
-        }
+        prepare_expr_view(self, condition.into(), sql);
     }
 
     #[doc(hidden)]
@@ -1845,57 +1819,8 @@ pub trait QueryBuilder:
     #[doc(hidden)]
     /// Translate a binary expr to SQL.
     fn binary_expr(&self, left: &Expr, op: &BinOper, right: &Expr, sql: &mut impl SqlWriter) {
-        // If left has higher precedence than op, we can drop parentheses around left
-        let drop_left_higher_precedence =
-            self.inner_expr_well_known_greater_precedence(left, &(*op).into());
-
-        // Figure out if left associativity rules allow us to drop the left parenthesis
-        let drop_left_assoc = left.is_binary()
-            && op == left.get_bin_oper().unwrap()
-            && self.well_known_left_associative(op);
-
-        let left_paren = !drop_left_higher_precedence && !drop_left_assoc;
-        if left_paren {
-            sql.write_str("(").unwrap();
-        }
-        self.prepare_expr(left, sql);
-        if left_paren {
-            sql.write_str(")").unwrap();
-        }
-
-        sql.write_str(" ").unwrap();
-        self.prepare_bin_oper(op, sql);
-        sql.write_str(" ").unwrap();
-
-        // If right has higher precedence than op, we can drop parentheses around right
-        let drop_right_higher_precedence =
-            self.inner_expr_well_known_greater_precedence(right, &(*op).into());
-
-        let op_as_oper = Oper::BinOper(*op);
-        // Due to representation of trinary op between as nested binary ops.
-        let drop_right_between_hack = op_as_oper.is_between()
-            && right.is_binary()
-            && matches!(right.get_bin_oper(), Some(&BinOper::And));
-
-        // Due to representation of trinary op like/not like with optional arg escape as nested binary ops.
-        let drop_right_escape_hack = op_as_oper.is_like()
-            && right.is_binary()
-            && matches!(right.get_bin_oper(), Some(&BinOper::Escape));
-
-        // Due to custom representation of casting AS datatype
-        let drop_right_as_hack = (op == &BinOper::As) && matches!(right, Expr::Custom(_));
-
-        let right_paren = !drop_right_higher_precedence
-            && !drop_right_escape_hack
-            && !drop_right_between_hack
-            && !drop_right_as_hack;
-        if right_paren {
-            sql.write_str("(").unwrap();
-        }
-        self.prepare_expr(right, sql);
-        if right_paren {
-            sql.write_str(")").unwrap();
-        }
+        prepare_left_operand(self, left.into(), op, sql);
+        prepare_right_operand(self, op, right.into(), sql);
     }
 
     fn write_string_quoted(&self, string: &str, buffer: &mut impl Write) {
@@ -2098,82 +2023,127 @@ pub(crate) fn common_inner_expr_well_known_greater_precedence(
     }
 }
 
-/// Write the operands of a condition as the left-nested `AND` / `OR` chain that
-/// `Expr::from(Condition)` builds, but from the borrowed condition.
-fn prepare_condition_operands(
-    builder: &impl QueryBuilder,
-    condition: &Condition,
-    sql: &mut impl SqlWriter,
-) {
-    let oper = match condition.condition_type {
-        ConditionType::Any => BinOper::Or,
-        ConditionType::All => BinOper::And,
-    };
-    let conditions = &condition.conditions;
-    if conditions.is_empty() {
-        builder.prepare_expr(&condition_outline(condition, false), sql);
-        return;
-    }
-
-    let left_assoc = builder.well_known_left_associative(&oper);
-    let drop_paren =
-        |expr: &Expr| builder.inner_expr_well_known_greater_precedence(expr, &oper.into());
-    // Every operator but the last is itself the left operand of the next one.
-    let nested = conditions.len().saturating_sub(2);
-    let nested_paren =
-        nested > 0 && !left_assoc && !drop_paren(&condition_outline(condition, false));
-    if nested_paren {
-        sql.write_str(&"(".repeat(nested)).unwrap();
-    }
-
-    for (i, operand) in conditions.iter().enumerate() {
-        if i > 0 {
-            sql.write_str(" ").unwrap();
-            builder.prepare_bin_oper(&oper, sql);
-            sql.write_str(" ").unwrap();
+fn prepare_expr_view(builder: &impl QueryBuilder, expr: ExprView, sql: &mut impl SqlWriter) {
+    match expr {
+        ExprView::Expr(expr) => builder.prepare_expr(expr, sql),
+        ExprView::Not(condition) => {
+            prepare_unary_view(builder, &UnOper::Not, ExprView::operands(condition), sql);
         }
-        let paren = conditions.len() > 1 && {
-            let expr = match operand {
-                ConditionExpression::Condition(c) => condition_outline(c, c.negate),
-                ConditionExpression::Expr(e) => Cow::Borrowed(e),
-            };
-            let same_oper_on_left = i == 0 && left_assoc && expr.get_bin_oper() == Some(&oper);
-            !same_oper_on_left && !drop_paren(&expr)
-        };
-        if paren {
-            sql.write_str("(").unwrap();
-        }
-        match operand {
-            ConditionExpression::Condition(c) => builder.prepare_condition_where(c, sql),
-            ConditionExpression::Expr(e) => builder.prepare_expr(e, sql),
-        }
-        if paren {
-            sql.write_str(")").unwrap();
-        }
-        if nested_paren && (1..=nested).contains(&i) {
-            sql.write_str(")").unwrap();
+        ExprView::Logical(first, op, rest) => {
+            // Every operator but the last is the left operand of the next one. This is a loop
+            // because recursion takes a stack frame per operand, which overflows on long chains.
+            let nested_paren = left_operand_needs_paren(builder, expr, &op);
+            if nested_paren {
+                sql.write_str(&"(".repeat(rest.len() - 1)).unwrap();
+            }
+            prepare_left_operand(builder, first.into(), &op, sql);
+            for (i, operand) in rest.iter().enumerate() {
+                if nested_paren && i > 0 {
+                    sql.write_str(")").unwrap();
+                }
+                prepare_right_operand(builder, &op, operand.into(), sql);
+            }
         }
     }
 }
 
-/// The outermost expression a condition turns into, which decides on the parentheses
-/// around it. Its operands are placeholders.
-fn condition_outline(condition: &Condition, negate: bool) -> Cow<'_, Expr> {
-    let placeholder = || Box::new(Expr::Constant(true.into()));
-    if negate {
-        return Cow::Owned(Expr::Unary(UnOper::Not, placeholder()));
+fn prepare_unary_view(
+    builder: &impl QueryBuilder,
+    op: &UnOper,
+    expr: ExprView,
+    sql: &mut impl SqlWriter,
+) {
+    builder.prepare_un_oper(op, sql);
+    sql.write_str(" ").unwrap();
+    let drop_expr_paren = view_well_known_greater_precedence(builder, expr, &(*op).into());
+    if !drop_expr_paren {
+        sql.write_str("(").unwrap();
     }
-    match (condition.conditions.as_slice(), &condition.condition_type) {
-        ([], ConditionType::Any) => Cow::Owned(Expr::Constant(false.into())),
-        ([], ConditionType::All) => Cow::Owned(Expr::Constant(true.into())),
-        ([ConditionExpression::Expr(e)], _) => Cow::Borrowed(e),
-        ([ConditionExpression::Condition(c)], _) => condition_outline(c, c.negate),
-        (_, ConditionType::Any) => {
-            Cow::Owned(Expr::Binary(placeholder(), BinOper::Or, placeholder()))
-        }
-        (_, ConditionType::All) => {
-            Cow::Owned(Expr::Binary(placeholder(), BinOper::And, placeholder()))
-        }
+    prepare_expr_view(builder, expr, sql);
+    if !drop_expr_paren {
+        sql.write_str(")").unwrap();
+    }
+}
+
+fn left_operand_needs_paren(builder: &impl QueryBuilder, left: ExprView, op: &BinOper) -> bool {
+    // If left has higher precedence than op, we can drop parentheses around left
+    let drop_left_higher_precedence =
+        view_well_known_greater_precedence(builder, left, &(*op).into());
+
+    // Figure out if left associativity rules allow us to drop the left parenthesis
+    let drop_left_assoc =
+        left.get_bin_oper() == Some(op) && builder.well_known_left_associative(op);
+
+    !drop_left_higher_precedence && !drop_left_assoc
+}
+
+fn prepare_left_operand(
+    builder: &impl QueryBuilder,
+    left: ExprView,
+    op: &BinOper,
+    sql: &mut impl SqlWriter,
+) {
+    let left_paren = left_operand_needs_paren(builder, left, op);
+    if left_paren {
+        sql.write_str("(").unwrap();
+    }
+    prepare_expr_view(builder, left, sql);
+    if left_paren {
+        sql.write_str(")").unwrap();
+    }
+}
+
+/// Write the operator and its right operand.
+fn prepare_right_operand(
+    builder: &impl QueryBuilder,
+    op: &BinOper,
+    right: ExprView,
+    sql: &mut impl SqlWriter,
+) {
+    sql.write_str(" ").unwrap();
+    builder.prepare_bin_oper(op, sql);
+    sql.write_str(" ").unwrap();
+
+    // If right has higher precedence than op, we can drop parentheses around right
+    let drop_right_higher_precedence =
+        view_well_known_greater_precedence(builder, right, &(*op).into());
+
+    let op_as_oper = Oper::BinOper(*op);
+    // Due to representation of trinary op between as nested binary ops.
+    let drop_right_between_hack =
+        op_as_oper.is_between() && matches!(right.get_bin_oper(), Some(&BinOper::And));
+
+    // Due to representation of trinary op like/not like with optional arg escape as nested binary ops.
+    let drop_right_escape_hack =
+        op_as_oper.is_like() && matches!(right.get_bin_oper(), Some(&BinOper::Escape));
+
+    // Due to custom representation of casting AS datatype
+    let drop_right_as_hack =
+        (op == &BinOper::As) && matches!(right, ExprView::Expr(Expr::Custom(_)));
+
+    let right_paren = !drop_right_higher_precedence
+        && !drop_right_escape_hack
+        && !drop_right_between_hack
+        && !drop_right_as_hack;
+    if right_paren {
+        sql.write_str("(").unwrap();
+    }
+    prepare_expr_view(builder, right, sql);
+    if right_paren {
+        sql.write_str(")").unwrap();
+    }
+}
+
+fn view_well_known_greater_precedence(
+    builder: &impl QueryBuilder,
+    inner: ExprView,
+    outer_oper: &Oper,
+) -> bool {
+    match inner {
+        ExprView::Expr(expr) => builder.inner_expr_well_known_greater_precedence(expr, outer_oper),
+        // `NOT`, `AND` and `OR` never bind tighter than the operator around them, see
+        // `common_inner_expr_well_known_greater_precedence`.
+        ExprView::Not(_) | ExprView::Logical(..) => false,
     }
 }
 
@@ -2285,6 +2255,50 @@ mod tests {
             assert_eq!(buf, expect);
             buf.clear();
         }
+    }
+
+    #[test]
+    fn condition_asks_a_custom_builder_for_parentheses() {
+        use crate::*;
+
+        struct KeepParens;
+        impl OperLeftAssocDecider for KeepParens {
+            fn well_known_left_associative(&self, _: &BinOper) -> bool {
+                false
+            }
+        }
+        impl PrecedenceDecider for KeepParens {
+            fn inner_expr_well_known_greater_precedence(&self, _: &Expr, _: &Oper) -> bool {
+                false
+            }
+        }
+        impl QuotedBuilder for KeepParens {
+            fn quote(&self) -> Quote {
+                Quote(b'"', b'"')
+            }
+        }
+        impl EscapeBuilder for KeepParens {}
+        impl TableRefBuilder for KeepParens {}
+        impl QueryBuilder for KeepParens {
+            fn prepare_query_statement(&self, query: &SubQueryStatement, sql: &mut impl SqlWriter) {
+                query.prepare_statement(self, sql);
+            }
+            fn prepare_select_into(&self, _: &SelectInto, _: &mut impl SqlWriter) {}
+            fn prepare_explain_statement(&self, _: &ExplainStatement, _: &mut impl SqlWriter) {}
+            fn prepare_value(&self, value: Value, sql: &mut impl SqlWriter) {
+                sql.push_param(value, self as _);
+            }
+        }
+
+        let condition = ["a", "b", "c", "d"]
+            .into_iter()
+            .fold(Cond::any(), |c, name| c.add(Expr::col(name)));
+        let sql = |c: Condition| Query::select().cond_where(c).to_string(KeepParens);
+        assert_eq!(
+            sql(condition.clone()),
+            r#"SELECT  WHERE ((("a") OR ("b")) OR ("c")) OR ("d")"#
+        );
+        assert_eq!(sql(condition.clone()), sql(Expr::from(condition).into()));
     }
 
     #[test]

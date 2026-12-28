@@ -746,6 +746,16 @@ mod test {
     }
 
     #[test]
+    #[cfg(feature = "backend-postgres")]
+    fn long_condition_does_not_overflow_the_stack() {
+        let condition = (0..50_000).fold(Cond::any(), |c, i| c.add(Expr::col("a").eq(i)));
+        let sql = Query::select()
+            .cond_where(condition)
+            .to_string(PostgresQueryBuilder);
+        assert!(sql.ends_with(r#""a" = 49998 OR "a" = 49999"#));
+    }
+
+    #[test]
     #[cfg(feature = "backend-mysql")]
     fn test_blank_condition() {
         let query = Query::select()
