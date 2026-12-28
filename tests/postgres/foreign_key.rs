@@ -40,33 +40,32 @@ fn create_2() {
 }
 
 #[test]
-fn create_3() {
+fn create_on_delete_set_default() {
     assert_eq!(
         ForeignKey::create()
             .name("FK_2e303c3a712662f1fc2a4d0aad6")
             .from(Char::Table, Char::FontId)
             .to(Font::Table, Font::Id)
-            .on_delete(ForeignKeyAction::SetDefault)
+            .on_delete_set_default(Char::FontId)
             .on_update(ForeignKeyAction::Cascade)
             .to_string(PostgresQueryBuilder),
         [
             r#"ALTER TABLE "character" ADD CONSTRAINT "FK_2e303c3a712662f1fc2a4d0aad6""#,
             r#"FOREIGN KEY ("font_id") REFERENCES "font" ("id")"#,
-            r#"ON DELETE SET DEFAULT ON UPDATE CASCADE"#,
+            r#"ON DELETE SET DEFAULT ("font_id") ON UPDATE CASCADE"#,
         ]
         .join(" ")
     );
 }
 
 #[test]
-fn create_4() {
+fn create_on_delete_set_null() {
     assert_eq!(
         ForeignKey::create()
             .name("FK_2e303c3a712662f1fc2a4d0aad6")
             .from(Char::Table, (Char::FontId, Char::Id))
             .to(Glyph::Table, (Char::FontId, Glyph::Id))
-            .on_delete(ForeignKeyAction::SetNull)
-            .on_delete_col(Char::Id)
+            .on_delete_set_null(Char::Id)
             .on_update(ForeignKeyAction::Cascade)
             .to_string(PostgresQueryBuilder),
         [

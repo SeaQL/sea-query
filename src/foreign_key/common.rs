@@ -95,12 +95,23 @@ impl TableForeignKey {
         self
     }
 
-    /// Add on delete column for [`ForeignKeyAction::SetDefault`] or [`ForeignKeyAction::SetNull`]. Postgres only.
-    pub fn on_delete_col<T>(&mut self, column: T) -> &mut Self
+    /// Set on delete column to [`ForeignKeyAction::SetDefault`] with a subset of columns. Postgres only.
+    pub fn on_delete_set_default<C>(&mut self, columns: C) -> &mut Self
     where
-        T: IntoIden,
+        C: IdenList,
     {
-        self.on_delete_columns.push(column.into_iden());
+        self.on_delete = Some(ForeignKeyAction::SetDefault);
+        self.on_delete_columns = columns.into_iter().collect();
+        self
+    }
+
+    /// Set on delete column to [`ForeignKeyAction::SetNull`] with a subset of columns. Postgres only.
+    pub fn on_delete_set_null<C>(&mut self, columns: C) -> &mut Self
+    where
+        C: IdenList,
+    {
+        self.on_delete = Some(ForeignKeyAction::SetNull);
+        self.on_delete_columns = columns.into_iter().collect();
         self
     }
 
