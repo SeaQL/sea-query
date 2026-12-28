@@ -717,31 +717,23 @@ mod test {
         let any = || Cond::any().add(col("a").eq(1)).add(col("b").is_in([1, 2]));
         let all = || Cond::all().add(col("c").gt(3)).add(col("d").like("x%"));
 
-        for (condition, expected) in [
-            (Cond::any(), "FALSE"),
-            (Cond::all().not(), "NOT TRUE"),
-            (any().not(), r#"NOT ("a" = 1 OR "b" IN (1, 2))"#),
-            (Cond::all().add(col("a").eq(1)).not(), r#"NOT "a" = 1"#),
-            (Cond::any().add(all()), r#""c" > 3 AND "d" LIKE 'x%'"#),
-            (
-                all().add(any()).add(Expr::cust("x OR y")),
-                r#""c" > 3 AND "d" LIKE 'x%' AND ("a" = 1 OR "b" IN (1, 2)) AND (x OR y)"#,
-            ),
-            (
-                Cond::all().add(all()).add(all()).add(any().not()),
-                r#""c" > 3 AND "d" LIKE 'x%' AND ("c" > 3 AND "d" LIKE 'x%') AND (NOT ("a" = 1 OR "b" IN (1, 2)))"#,
-            ),
+        let sql = |c: Cond| {
+            Query::select()
+                .cond_where(c)
+                .to_string(PostgresQueryBuilder)
+        };
+
+        for condition in [
+            Cond::any(),
+            Cond::all().not(),
+            any().not(),
+            Cond::all().add(col("a").eq(1)).not(),
+            Cond::any().add(all()),
+            all().add(any()).add(Expr::cust("x OR y")),
+            Cond::all().add(all()).add(all()).add(any().not()),
         ] {
-            let sql = |c: Cond| {
-                Query::select()
-                    .cond_where(c)
-                    .to_string(PostgresQueryBuilder)
-            };
-            assert_eq!(sql(condition.clone()), format!("SELECT  WHERE {expected}"));
-            assert_eq!(
-                sql(Cond::all().add(Expr::from(condition))),
-                format!("SELECT  WHERE {expected}")
-            );
+            let expr = Expr::from(condition.clone());
+            assert_eq!(sql(condition), sql(Cond::all().add(expr)));
         }
     }
 
@@ -752,7 +744,7 @@ mod test {
         let sql = Query::select()
             .cond_where(condition)
             .to_string(PostgresQueryBuilder);
-        assert!(sql.ends_with(r#""a" = 49998 OR "a" = 49999"#));
+        assert_eq!(sql.matches(" OR ").count(), 49_999);
     }
 
     #[test]

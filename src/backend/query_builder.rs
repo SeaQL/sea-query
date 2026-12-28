@@ -2173,7 +2173,7 @@ mod tests {
     #[cfg(feature = "with-chrono")]
     use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 
-    use crate::QueryBuilder;
+    use super::*;
 
     /// [Postgresql reference](https://www.postgresql.org/docs/current/datatype-datetime.html#DATATYPE-DATETIME-INPUT-TIMES)
     ///
@@ -2253,104 +2253,66 @@ mod tests {
         }
     }
 
+    struct CustomBuilder;
+
+    impl OperLeftAssocDecider for CustomBuilder {
+        fn well_known_left_associative(&self, op: &BinOper) -> bool {
+            common_well_known_left_associative(op)
+        }
+    }
+    impl PrecedenceDecider for CustomBuilder {
+        fn inner_expr_well_known_greater_precedence(&self, inner: &Expr, op: &Oper) -> bool {
+            common_inner_expr_well_known_greater_precedence(inner, op)
+        }
+    }
+    impl QuotedBuilder for CustomBuilder {
+        fn quote(&self) -> Quote {
+            QUOTE
+        }
+    }
+    impl EscapeBuilder for CustomBuilder {}
+    impl TableRefBuilder for CustomBuilder {}
+    impl QueryBuilder for CustomBuilder {
+        fn prepare_query_statement(&self, query: &SubQueryStatement, sql: &mut impl SqlWriter) {
+            query.prepare_statement(self, sql);
+        }
+        fn prepare_select_into(&self, _: &SelectInto, _: &mut impl SqlWriter) {}
+        fn prepare_explain_statement(&self, _: &ExplainStatement, _: &mut impl SqlWriter) {}
+        fn prepare_value(&self, _: Value, sql: &mut impl SqlWriter) {
+            sql.write_str("<redacted>").unwrap();
+        }
+        fn binary_expr(&self, left: &Expr, op: &BinOper, right: &Expr, sql: &mut impl SqlWriter) {
+            self.prepare_bin_oper(op, sql);
+            sql.write_str("(").unwrap();
+            self.prepare_expr(left, sql);
+            sql.write_str(", ").unwrap();
+            self.prepare_expr(right, sql);
+            sql.write_str(")").unwrap();
+        }
+    }
+
     #[test]
     fn custom_binary_expr_sees_the_operators_of_a_condition() {
-        use crate::*;
-
-        struct Prefix;
-        impl OperLeftAssocDecider for Prefix {
-            fn well_known_left_associative(&self, op: &BinOper) -> bool {
-                common_well_known_left_associative(op)
-            }
-        }
-        impl PrecedenceDecider for Prefix {
-            fn inner_expr_well_known_greater_precedence(&self, inner: &Expr, op: &Oper) -> bool {
-                common_inner_expr_well_known_greater_precedence(inner, op)
-            }
-        }
-        impl QuotedBuilder for Prefix {
-            fn quote(&self) -> Quote {
-                Quote(b'"', b'"')
-            }
-        }
-        impl EscapeBuilder for Prefix {}
-        impl TableRefBuilder for Prefix {}
-        impl QueryBuilder for Prefix {
-            fn prepare_query_statement(&self, query: &SubQueryStatement, sql: &mut impl SqlWriter) {
-                query.prepare_statement(self, sql);
-            }
-            fn prepare_select_into(&self, _: &SelectInto, _: &mut impl SqlWriter) {}
-            fn prepare_explain_statement(&self, _: &ExplainStatement, _: &mut impl SqlWriter) {}
-            fn prepare_value(&self, value: Value, sql: &mut impl SqlWriter) {
-                sql.push_param(value, self as _);
-            }
-            fn binary_expr(
-                &self,
-                left: &Expr,
-                op: &BinOper,
-                right: &Expr,
-                sql: &mut impl SqlWriter,
-            ) {
-                self.prepare_bin_oper(op, sql);
-                sql.write_str("(").unwrap();
-                self.prepare_expr(left, sql);
-                sql.write_str(", ").unwrap();
-                self.prepare_expr(right, sql);
-                sql.write_str(")").unwrap();
-            }
-        }
-
         let any = Cond::any().add(Expr::col("b")).add(Expr::col("c"));
         let all = Cond::all().add(Expr::col("a")).add(any).add(Expr::col("d"));
         assert_eq!(
-            Query::select().cond_where(all).to_string(Prefix),
+            Query::select().cond_where(all).to_string(CustomBuilder),
             r#"SELECT  WHERE AND(AND("a", OR("b", "c")), "d")"#
         );
     }
 
     #[test]
     fn custom_prepare_value_sees_every_value() {
-        use crate::*;
-
-        struct Redacting;
-        impl OperLeftAssocDecider for Redacting {
-            fn well_known_left_associative(&self, op: &BinOper) -> bool {
-                common_well_known_left_associative(op)
-            }
-        }
-        impl PrecedenceDecider for Redacting {
-            fn inner_expr_well_known_greater_precedence(&self, inner: &Expr, op: &Oper) -> bool {
-                common_inner_expr_well_known_greater_precedence(inner, op)
-            }
-        }
-        impl QuotedBuilder for Redacting {
-            fn quote(&self) -> Quote {
-                Quote(b'"', b'"')
-            }
-        }
-        impl EscapeBuilder for Redacting {}
-        impl TableRefBuilder for Redacting {}
-        impl QueryBuilder for Redacting {
-            fn prepare_query_statement(&self, query: &SubQueryStatement, sql: &mut impl SqlWriter) {
-                query.prepare_statement(self, sql);
-            }
-            fn prepare_select_into(&self, _: &SelectInto, _: &mut impl SqlWriter) {}
-            fn prepare_explain_statement(&self, _: &ExplainStatement, _: &mut impl SqlWriter) {}
-            fn prepare_value(&self, _: Value, sql: &mut impl SqlWriter) {
-                sql.write_str("<redacted>").unwrap();
-            }
-        }
-
         let query = Query::select()
             .expr(Expr::val("secret"))
             .and_where(Expr::col("a").is_in([1, 2]))
             .limit(3)
             .to_owned();
         let expected =
-            r#"SELECT <redacted> WHERE "a" IN (<redacted>, <redacted>) LIMIT <redacted>"#;
-        assert_eq!(query.to_string(Redacting), expected);
+            r#"SELECT <redacted> WHERE IN("a", (<redacted>, <redacted>)) LIMIT <redacted>"#;
+        assert_eq!(query.to_string(CustomBuilder), expected);
         assert_eq!(
-            query.build(Redacting),
+            query.build(CustomBuilder),
             (expected.to_owned(), Values(vec![]))
         );
     }
