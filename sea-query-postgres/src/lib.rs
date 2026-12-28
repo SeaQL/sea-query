@@ -5,7 +5,7 @@ mod numeric;
 
 use std::error::Error;
 
-use bytes::BytesMut;
+use bytes::{BufMut, BytesMut};
 use postgres_types::{IsNull, Kind, ToSql, Type, WrongType, to_sql_checked};
 
 use sea_query::{ArrayType, OptionEnum, QueryBuilder, Value, query::*};
@@ -211,7 +211,15 @@ fn unsigned_to_sql(
     match *ty {
         Type::INT2 => i16::try_from(v)?.to_sql(ty, out),
         Type::INT4 => i32::try_from(v)?.to_sql(ty, out),
-        Type::INT8 | Type::XID8 => i64::try_from(v)?.to_sql(ty, out),
+        Type::INT8 => i64::try_from(v)?.to_sql(ty, out),
+        Type::XID8 => {
+            out.put_u64(v);
+            Ok(IsNull::No)
+        }
+        Type::NUMERIC => {
+            u64_to_numeric(v, out);
+            Ok(IsNull::No)
+        }
         Type::OID
         | Type::REGCLASS
         | Type::REGCOLLATION
@@ -230,6 +238,28 @@ fn unsigned_to_sql(
             Kind::Domain(base) => unsigned_to_sql(Some(v), base, out),
             _ => Err(Box::new(WrongType::new::<u64>(ty.clone()))),
         },
+    }
+}
+
+/// Encode a `u64` in PostgreSQL's binary `numeric` format.
+fn u64_to_numeric(mut v: u64, out: &mut BytesMut) {
+    // Least significant first. `u64::MAX` has five base-10000 digits.
+    let mut digits = [0i16; 5];
+    let mut len = 0;
+    while v > 0 {
+        digits[len] = (v % 10_000) as i16;
+        v /= 10_000;
+        len += 1;
+    }
+    let trailing_zeros = digits[..len].iter().take_while(|d| **d == 0).count();
+    let digits = &digits[trailing_zeros..len];
+
+    out.put_u16(digits.len() as u16);
+    out.put_i16(len.saturating_sub(1) as i16); // weight of the first digit
+    out.put_u16(0); // positive
+    out.put_u16(0); // display scale
+    for digit in digits.iter().rev() {
+        out.put_i16(*digit);
     }
 }
 
@@ -419,11 +449,46 @@ mod tests {
     fn unsigned_values_out_of_range_are_an_error() {
         assert!(encode(40_000u16.into(), &Type::INT2).is_err());
         assert!(encode(u64::MAX.into(), &Type::INT8).is_err());
+        assert!(encode(u64::MAX.into(), &Type::XID).is_err());
+    }
+
+    #[test]
+    fn xid8_takes_the_full_u64_range() {
+        assert_eq!(encode(u64::MAX.into(), &Type::XID8).unwrap(), [0xff; 8]);
+    }
+
+    #[test]
+    fn numeric_takes_the_full_u64_range() {
+        // Digit count, weight, sign, display scale, then the base-10000 digits.
+        for (v, expected) in [
+            (0, &[0, 0, 0, 0][..]),
+            (7, &[1, 0, 0, 0, 7]),
+            (10_000, &[1, 1, 0, 0, 1]),
+            (1_0000_0002, &[3, 2, 0, 0, 1, 0, 2]),
+            (u64::MAX, &[5, 4, 0, 0, 1844, 6744, 737, 955, 1615]),
+        ] {
+            let expected: Vec<u8> = expected
+                .iter()
+                .flat_map(|n: &i16| n.to_be_bytes())
+                .collect();
+            for ty in [Type::NUMERIC, domain(Type::NUMERIC)] {
+                assert_eq!(encode(v.into(), &ty).unwrap(), expected, "{v} as {ty}");
+            }
+            #[cfg(feature = "with-bigdecimal")]
+            assert_eq!(
+                encode(bigdecimal::BigDecimal::from(v).into(), &Type::NUMERIC).unwrap(),
+                expected
+            );
+        }
+        assert_eq!(
+            encode(7u8.into(), &Type::NUMERIC).unwrap(),
+            encode(7u64.into(), &Type::NUMERIC).unwrap()
+        );
     }
 
     #[test]
     fn unsigned_values_reject_other_types() {
-        for ty in [Type::FLOAT4, Type::NUMERIC, domain(Type::FLOAT4)] {
+        for ty in [Type::FLOAT4, Type::TEXT, domain(Type::FLOAT4)] {
             let err = encode(7u32.into(), &ty).unwrap_err();
             assert!(err.is::<WrongType>(), "{ty}: {err}");
         }
