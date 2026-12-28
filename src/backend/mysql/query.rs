@@ -1,8 +1,14 @@
 use super::*;
-use crate::backend::query_builder::{prepare_function_argument_list, prepare_function_order_by};
+use crate::backend::query_builder::{
+    prepare_expr_view, prepare_function_argument_list, prepare_function_order_by,
+};
 use crate::extension::mysql::*;
 
 impl QueryBuilder for MysqlQueryBuilder {
+    fn prepare_condition_where(&self, condition: &Condition, sql: &mut impl SqlWriter) {
+        prepare_expr_view(self, condition.into(), sql);
+    }
+
     fn values_list_tuple_prefix(&self) -> &str {
         "ROW"
     }

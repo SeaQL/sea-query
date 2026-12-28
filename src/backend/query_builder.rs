@@ -1746,7 +1746,8 @@ pub trait QueryBuilder:
     #[doc(hidden)]
     /// Translate part of a condition to part of a "WHERE" clause.
     fn prepare_condition_where(&self, condition: &Condition, sql: &mut impl SqlWriter) {
-        prepare_expr_view(self, condition.into(), sql);
+        let simple_expr = condition.clone().into();
+        self.prepare_expr(&simple_expr, sql);
     }
 
     #[doc(hidden)]
@@ -2023,24 +2024,23 @@ pub(crate) fn common_inner_expr_well_known_greater_precedence(
     }
 }
 
-fn prepare_expr_view(builder: &impl QueryBuilder, expr: ExprView, sql: &mut impl SqlWriter) {
+/// Render a borrowed expression. The `AND` / `OR` of a [`Condition`] are taken as left-associative
+/// and don't go through `binary_expr`, so only the built-in backends render conditions this way.
+pub(crate) fn prepare_expr_view(
+    builder: &impl QueryBuilder,
+    expr: ExprView,
+    sql: &mut impl SqlWriter,
+) {
     match expr {
         ExprView::Expr(expr) => builder.prepare_expr(expr, sql),
         ExprView::Not(condition) => {
             prepare_unary_view(builder, &UnOper::Not, ExprView::operands(condition), sql);
         }
         ExprView::Logical(first, op, rest) => {
-            // Every operator but the last is the left operand of the next one. This is a loop
-            // because recursion takes a stack frame per operand, which overflows on long chains.
-            let nested_paren = left_operand_needs_paren(builder, expr, &op);
-            if nested_paren {
-                sql.write_str(&"(".repeat(rest.len() - 1)).unwrap();
-            }
+            // This is a loop because recursion takes a stack frame per operand, which overflows on
+            // long chains.
             prepare_left_operand(builder, first.into(), &op, sql);
-            for (i, operand) in rest.iter().enumerate() {
-                if nested_paren && i > 0 {
-                    sql.write_str(")").unwrap();
-                }
+            for operand in rest {
                 prepare_right_operand(builder, &op, operand.into(), sql);
             }
         }
@@ -2065,7 +2065,12 @@ fn prepare_unary_view(
     }
 }
 
-fn left_operand_needs_paren(builder: &impl QueryBuilder, left: ExprView, op: &BinOper) -> bool {
+fn prepare_left_operand(
+    builder: &impl QueryBuilder,
+    left: ExprView,
+    op: &BinOper,
+    sql: &mut impl SqlWriter,
+) {
     // If left has higher precedence than op, we can drop parentheses around left
     let drop_left_higher_precedence =
         view_well_known_greater_precedence(builder, left, &(*op).into());
@@ -2074,16 +2079,7 @@ fn left_operand_needs_paren(builder: &impl QueryBuilder, left: ExprView, op: &Bi
     let drop_left_assoc =
         left.get_bin_oper() == Some(op) && builder.well_known_left_associative(op);
 
-    !drop_left_higher_precedence && !drop_left_assoc
-}
-
-fn prepare_left_operand(
-    builder: &impl QueryBuilder,
-    left: ExprView,
-    op: &BinOper,
-    sql: &mut impl SqlWriter,
-) {
-    let left_paren = left_operand_needs_paren(builder, left, op);
+    let left_paren = !drop_left_higher_precedence && !drop_left_assoc;
     if left_paren {
         sql.write_str("(").unwrap();
     }
@@ -2258,28 +2254,28 @@ mod tests {
     }
 
     #[test]
-    fn condition_asks_a_custom_builder_for_parentheses() {
+    fn custom_binary_expr_sees_the_operators_of_a_condition() {
         use crate::*;
 
-        struct KeepParens;
-        impl OperLeftAssocDecider for KeepParens {
-            fn well_known_left_associative(&self, _: &BinOper) -> bool {
-                false
+        struct Prefix;
+        impl OperLeftAssocDecider for Prefix {
+            fn well_known_left_associative(&self, op: &BinOper) -> bool {
+                common_well_known_left_associative(op)
             }
         }
-        impl PrecedenceDecider for KeepParens {
-            fn inner_expr_well_known_greater_precedence(&self, _: &Expr, _: &Oper) -> bool {
-                false
+        impl PrecedenceDecider for Prefix {
+            fn inner_expr_well_known_greater_precedence(&self, inner: &Expr, op: &Oper) -> bool {
+                common_inner_expr_well_known_greater_precedence(inner, op)
             }
         }
-        impl QuotedBuilder for KeepParens {
+        impl QuotedBuilder for Prefix {
             fn quote(&self) -> Quote {
                 Quote(b'"', b'"')
             }
         }
-        impl EscapeBuilder for KeepParens {}
-        impl TableRefBuilder for KeepParens {}
-        impl QueryBuilder for KeepParens {
+        impl EscapeBuilder for Prefix {}
+        impl TableRefBuilder for Prefix {}
+        impl QueryBuilder for Prefix {
             fn prepare_query_statement(&self, query: &SubQueryStatement, sql: &mut impl SqlWriter) {
                 query.prepare_statement(self, sql);
             }
@@ -2288,17 +2284,28 @@ mod tests {
             fn prepare_value(&self, value: Value, sql: &mut impl SqlWriter) {
                 sql.push_param(value, self as _);
             }
+            fn binary_expr(
+                &self,
+                left: &Expr,
+                op: &BinOper,
+                right: &Expr,
+                sql: &mut impl SqlWriter,
+            ) {
+                self.prepare_bin_oper(op, sql);
+                sql.write_str("(").unwrap();
+                self.prepare_expr(left, sql);
+                sql.write_str(", ").unwrap();
+                self.prepare_expr(right, sql);
+                sql.write_str(")").unwrap();
+            }
         }
 
-        let condition = ["a", "b", "c", "d"]
-            .into_iter()
-            .fold(Cond::any(), |c, name| c.add(Expr::col(name)));
-        let sql = |c: Condition| Query::select().cond_where(c).to_string(KeepParens);
+        let any = Cond::any().add(Expr::col("b")).add(Expr::col("c"));
+        let all = Cond::all().add(Expr::col("a")).add(any).add(Expr::col("d"));
         assert_eq!(
-            sql(condition.clone()),
-            r#"SELECT  WHERE ((("a") OR ("b")) OR ("c")) OR ("d")"#
+            Query::select().cond_where(all).to_string(Prefix),
+            r#"SELECT  WHERE AND(AND("a", OR("b", "c")), "d")"#
         );
-        assert_eq!(sql(condition.clone()), sql(Expr::from(condition).into()));
     }
 
     #[test]
