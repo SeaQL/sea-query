@@ -88,11 +88,11 @@ impl ForeignKeyBuilder for MysqlQueryBuilder {
 
         sql.write_str(")").unwrap();
 
-        if let Some((action, action_columns)) = &create.foreign_key.on_delete {
+        if let Some(action) = create.foreign_key.get_on_delete() {
             sql.write_str(" ON DELETE ").unwrap();
-            self.prepare_foreign_key_action(action, sql);
+            self.prepare_foreign_key_action(&action, sql);
 
-            if !action_columns.is_empty() {
+            if !create.foreign_key.on_delete_column_idents().is_empty() {
                 panic!("Mysql does not support setting a subset of columns for ON DELETE actions");
             }
         }
