@@ -145,8 +145,14 @@ impl TableForeignKey {
         &self.ref_columns
     }
 
-    pub fn get_on_delete(&self) -> Option<&(ForeignKeyAction, Vec<DynIden>)> {
-        self.on_delete.as_ref()
+    pub fn get_on_delete(&self) -> Option<ForeignKeyAction> {
+        self.on_delete.as_ref().map(|(action, _)| *action)
+    }
+
+    pub fn get_on_delete_columns(&self) -> Option<&[DynIden]> {
+        self.on_delete
+            .as_ref()
+            .map(|(_, columns)| columns.as_slice())
     }
 
     pub fn get_on_update(&self) -> Option<ForeignKeyAction> {
