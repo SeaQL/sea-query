@@ -8,7 +8,7 @@ pub struct TableForeignKey {
     pub(crate) ref_table: Option<TableRef>,
     pub(crate) columns: Vec<DynIden>,
     pub(crate) ref_columns: Vec<DynIden>,
-    pub(crate) on_delete: Option<ForeignKeyAction>,
+    pub(crate) on_delete: Option<OnDeleteAction>,
     pub(crate) on_update: Option<ForeignKeyAction>,
 }
 
@@ -35,6 +35,14 @@ impl ForeignKeyAction {
             Self::SetDefault => "SetDefault",
         }
     }
+}
+
+/// Foreign key on delete action
+#[derive(Debug, Clone)]
+pub(crate) enum OnDeleteAction {
+    Action(ForeignKeyAction),
+    SetNull(Vec<DynIden>),
+    SetDefault(Vec<DynIden>),
 }
 
 impl TableForeignKey {
@@ -90,7 +98,19 @@ impl TableForeignKey {
 
     /// Set on delete action
     pub fn on_delete(&mut self, action: ForeignKeyAction) -> &mut Self {
-        self.on_delete = Some(action);
+        self.on_delete = Some(OnDeleteAction::Action(action));
+        self
+    }
+
+    /// Set on delete column to [`ForeignKeyAction::SetDefault`] with a subset of columns. Postgres only.
+    pub fn on_delete_set_default(&mut self, columns: impl IdenList) -> &mut Self {
+        self.on_delete = Some(OnDeleteAction::SetDefault(columns.into_iter().collect()));
+        self
+    }
+
+    /// Set on delete column to [`ForeignKeyAction::SetNull`] with a subset of columns. Postgres only.
+    pub fn on_delete_set_null(&mut self, columns: impl IdenList) -> &mut Self {
+        self.on_delete = Some(OnDeleteAction::SetNull(columns.into_iter().collect()));
         self
     }
 
@@ -134,7 +154,19 @@ impl TableForeignKey {
     }
 
     pub fn get_on_delete(&self) -> Option<ForeignKeyAction> {
-        self.on_delete
+        self.on_delete.as_ref().map(|action| match action {
+            OnDeleteAction::Action(action) => *action,
+            OnDeleteAction::SetNull(_) => ForeignKeyAction::SetNull,
+            OnDeleteAction::SetDefault(_) => ForeignKeyAction::SetDefault,
+        })
+    }
+
+    /// Return the on delete column identifiers.
+    pub fn on_delete_column_idents(&self) -> &[DynIden] {
+        match &self.on_delete {
+            Some(OnDeleteAction::SetNull(columns) | OnDeleteAction::SetDefault(columns)) => columns,
+            _ => &[],
+        }
     }
 
     pub fn get_on_update(&self) -> Option<ForeignKeyAction> {
