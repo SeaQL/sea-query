@@ -98,7 +98,8 @@ fn write_escape(buffer: &mut impl Write, b: u8) {
         b'\t' => buffer.write_str(r"\t"),
         b'\\' => buffer.write_str(r"\\"),
         b'\'' => buffer.write_str(r"\'"),
-        b'\0' => buffer.write_str(r"\0"),
+        // Three digits, so a following digit is not absorbed into an octal escape.
+        b'\0' => buffer.write_str(r"\000"),
         _ => {
             let octal = [
                 b'\\',
@@ -202,7 +203,6 @@ impl EscapeBuilder for PostgresQueryBuilder {
                 'n' => result.push('\n'),
                 'r' => result.push('\r'),
                 't' => result.push('\t'),
-                '0' => result.push('\0'),
                 '\'' => result.push('\''),
                 '\\' => result.push('\\'),
                 'u' => {
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn string_literals_escape_ascii_at_utf8_boundaries() {
         let escapes = [
-            r"\0", r"\001", r"\002", r"\003", r"\004", r"\005", r"\006", r"\007", r"\b", r"\t",
+            r"\000", r"\001", r"\002", r"\003", r"\004", r"\005", r"\006", r"\007", r"\b", r"\t",
             r"\n", r"\013", r"\f", r"\r", r"\016", r"\017", r"\020", r"\021", r"\022", r"\023",
             r"\024", r"\025", r"\026", r"\027", r"\030", r"\031", r"\032", r"\033", r"\034",
             r"\035", r"\036", r"\037",
@@ -354,6 +354,17 @@ mod tests {
         let escaped_expected = escaper.escape_string(expected);
 
         // We don't convert ASCII chars back to octal in escaping
-        assert_eq!(r"\b\f\n\r\t\0\'\\ABC你😀", escaped_expected);
+        assert_eq!(r"\b\f\n\r\t\000\'\\ABC你😀", escaped_expected);
+    }
+
+    #[test]
+    fn nul_escape_is_not_absorbed_into_octal_escape() {
+        let escaper = PostgresQueryBuilder;
+        // A digit following a NUL must not turn `\0` + `1` into the octal escape `\01`.
+        assert_eq!(escaper.escape_string("\u{0}"), r"\000");
+        assert_eq!(escaper.escape_string("\u{0}1"), r"\0001");
+        assert_eq!(escaper.unescape_string(r"\0001"), "\u{0}1");
+        // Octal escapes starting with 0 are still octal escapes.
+        assert_eq!(escaper.unescape_string(r"\012"), "\n");
     }
 }
