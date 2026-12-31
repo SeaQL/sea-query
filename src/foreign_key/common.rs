@@ -163,14 +163,10 @@ impl TableForeignKey {
 
     /// Return the on delete column identifiers.
     pub fn on_delete_column_idents(&self) -> &[DynIden] {
-        self.on_delete
-            .as_ref()
-            .and_then(|action| match action {
-                OnDeleteAction::Action(_) => None,
-                OnDeleteAction::SetNull(columns) => Some(columns.as_slice()),
-                OnDeleteAction::SetDefault(columns) => Some(columns.as_slice()),
-            })
-            .unwrap_or_default()
+        match &self.on_delete {
+            Some(OnDeleteAction::SetNull(columns) | OnDeleteAction::SetDefault(columns)) => columns,
+            _ => &[],
+        }
     }
 
     pub fn get_on_update(&self) -> Option<ForeignKeyAction> {
