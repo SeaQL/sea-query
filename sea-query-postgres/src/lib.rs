@@ -140,12 +140,13 @@ fn value_to_sql(
         #[cfg(feature = "with-jiff-0_2")]
         Value::JiffTimestamp(v) => v.to_sql(ty, out),
         #[cfg(feature = "with-jiff-1")]
-        Value::Jiff1Date(_)
-        | Value::Jiff1Time(_)
-        | Value::Jiff1DateTime(_)
-        | Value::Jiff1Timestamp(_) => {
-            Err("postgres-types does not support encoding Jiff 1 values".into())
-        }
+        Value::Jiff1Date(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-jiff-1")]
+        Value::Jiff1Time(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-jiff-1")]
+        Value::Jiff1DateTime(v) => v.to_sql(ty, out),
+        #[cfg(feature = "with-jiff-1")]
+        Value::Jiff1Timestamp(v) => v.to_sql(ty, out),
         #[cfg(feature = "with-rust_decimal")]
         Value::Decimal(v) => v.to_sql(ty, out),
         #[cfg(feature = "with-bigdecimal")]
@@ -168,14 +169,6 @@ fn value_to_sql(
         }
         #[cfg(feature = "with-uuid")]
         Value::Uuid(v) => v.to_sql(ty, out),
-        #[cfg(all(feature = "postgres-array", feature = "with-jiff-1"))]
-        Value::Array(
-            ArrayType::Jiff1Date
-            | ArrayType::Jiff1Time
-            | ArrayType::Jiff1DateTime
-            | ArrayType::Jiff1Timestamp,
-            _,
-        ) => Err("postgres-types does not support encoding Jiff 1 arrays".into()),
         #[cfg(feature = "postgres-array")]
         Value::Array(_, Some(v)) => array_to_sql(v, ty, out),
         #[cfg(feature = "postgres-array")]
@@ -545,5 +538,41 @@ mod tests {
         check::<DateTime<Utc>>(Value::ChronoDateTimeUtc(None));
         check::<DateTime<Local>>(Value::ChronoDateTimeLocal(None));
         check::<DateTime<FixedOffset>>(Value::ChronoDateTimeWithTimeZone(None));
+    }
+
+    #[cfg(feature = "with-jiff-1")]
+    #[test]
+    fn jiff_1_values_encode_as_postgres_types() {
+        use sea_query::prelude::jiff_1 as jiff;
+
+        // Postgres counts days and microseconds from 2000-01-01.
+        let datetime = jiff::civil::date(2000, 1, 2).at(0, 0, 1, 0);
+        let timestamp: jiff::Timestamp = "2000-01-02T00:00:01Z".parse().unwrap();
+        let encoded: Vec<String> = [
+            (Value::from(datetime.date()), Type::DATE),
+            (datetime.time().into(), Type::TIME),
+            (datetime.into(), Type::TIMESTAMP),
+            (timestamp.into(), Type::TIMESTAMPTZ),
+        ]
+        .into_iter()
+        .map(|(value, ty)| format!("{ty}: {:?}", encode(value, &ty).unwrap()))
+        .collect();
+        insta::assert_snapshot!(encoded.join("\n"), @r"
+        date: [0, 0, 0, 1]
+        time: [0, 0, 0, 0, 0, 15, 66, 64]
+        timestamp: [0, 0, 0, 20, 29, 230, 162, 64]
+        timestamptz: [0, 0, 0, 20, 29, 230, 162, 64]
+        ");
+    }
+
+    #[cfg(all(feature = "with-jiff-1", feature = "postgres-array"))]
+    #[test]
+    fn jiff_1_arrays_encode_as_postgres_arrays() {
+        let date = sea_query::prelude::jiff_1::civil::date(2000, 1, 2);
+        let array = Value::Array(ArrayType::Jiff1Date, Some(Box::new(vec![date.into()])));
+        insta::assert_snapshot!(
+            format!("{:?}", encode(array, &Type::DATE_ARRAY).unwrap()),
+            @"[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 4, 58, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 0, 1]"
+        );
     }
 }
