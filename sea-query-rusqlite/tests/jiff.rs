@@ -1,4 +1,3 @@
-// AI-generated:
 #![cfg(any(feature = "with-jiff-0_2", feature = "with-jiff-1"))]
 
 use sea_query::Value;
