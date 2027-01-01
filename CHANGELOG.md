@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Support Jiff 1.0 via `with-jiff-1` (#1148).
   The existing `with-jiff` feature now forwards to the new `with-jiff-0_2` feature.
   Both Jiff versions can be enabled together.
+  <!-- AI-generated: -->
+- sea_query_rusqlite: Support Jiff 1 via `with-jiff-1` (#1156).
+  Jiff 1 values are bound as text, the same format rusqlite uses for Jiff 0.2, so no newer rusqlite is needed.
 - Use `From` instead of `Into` to implement the conversion from `CaseStatement` to `Expr`.
 - Allow `like`, `not_like`, `ilike`, and `not_ilike` to accept `Expr` and `FunctionCall` patterns (#1064).
 
