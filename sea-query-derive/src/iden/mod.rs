@@ -9,6 +9,7 @@ use heck::ToSnakeCase;
 use proc_macro::TokenStream;
 use quote::{quote, quote_spanned};
 use std::convert::{TryFrom, TryInto};
+use syn::ext::IdentExt;
 use syn::{Attribute, DataEnum, DataStruct, DeriveInput, Fields, Ident, Variant};
 
 use attr::IdenAttr;
@@ -180,7 +181,7 @@ fn get_table_name(ident: &proc_macro2::Ident, attrs: Vec<Attribute>) -> Result<S
             IdenAttr::Rename(lit) => lit,
             _ => return Err(syn::Error::new_spanned(att, ErrorMsg::ContainerAttr)),
         },
-        None => ident.to_string().to_snake_case(),
+        None => ident.unraw().to_string().to_snake_case(),
     };
     Ok(table_name)
 }
