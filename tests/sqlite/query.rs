@@ -1924,3 +1924,50 @@ fn select_group_concat_order_by() {
         r#"SELECT GROUP_CONCAT("character", ', ' ORDER BY "id" DESC) FROM "character""#
     );
 }
+
+#[test]
+fn does_select_reset_limit_work() {
+    let mut query = Query::select();
+    query.column(Asterisk)
+        .from(Char::Table);
+    LimitableStatement::limit(&mut query, 10);
+    LimitableStatement::reset_limit(&mut query);
+
+    assert_eq!(
+        query.to_string(SqliteQueryBuilder),
+        r#"SELECT * FROM "character""#,
+    );
+}
+
+#[test]
+fn does_update_reset_limit_work() {
+    let mut query = Query::update();
+    query.table(Glyph::Table)
+        .values([
+            (Glyph::Aspect, 2.123.into())
+        ]);
+    LimitableStatement::limit(&mut query, 10);
+    LimitableStatement::reset_limit(&mut query);
+
+    assert_eq!(
+        query.to_string(SqliteQueryBuilder),
+        r#"UPDATE "glyph" SET "aspect" = 2.123"#,
+    );
+}
+
+#[test]
+fn does_delete_reset_limit_work() {
+    let mut query = Query::delete();
+    query
+        .from_table(Char::Table)
+        .and_where(
+            Char::Character.into_column_ref().eq("a")
+        );
+    LimitableStatement::limit(&mut query, 10);
+    LimitableStatement::reset_limit(&mut query);
+
+    assert_eq!(
+        query.to_string(SqliteQueryBuilder),
+        r#"DELETE FROM "character" WHERE "character" = 'a'"#,
+    );
+}
