@@ -182,6 +182,23 @@ pub struct LockClause {
     pub(crate) behavior: Option<LockBehavior>,
 }
 
+impl LockClause {
+    /// Return the lock type.
+    pub fn get_type(&self) -> LockType {
+        self.r#type
+    }
+
+    /// Return the lock behavior, if any.
+    pub fn get_behavior(&self) -> Option<LockBehavior> {
+        self.behavior
+    }
+
+    /// Return the tables targeted by the lock.
+    pub fn get_tables(&self) -> &[TableRef] {
+        &self.tables
+    }
+}
+
 /// List of union types that can be used in union clause
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -325,6 +342,11 @@ impl SelectStatement {
             #[cfg(feature = "backend-mysql")]
             index_hints: std::mem::take(&mut self.index_hints),
         }
+    }
+
+    /// Return the ORDER BY expressions.
+    pub fn get_orders(&self) -> &[OrderExpr] {
+        &self.orders
     }
 
     /// A shorthand to express if ... else ... when constructing the select statement.
@@ -2318,6 +2340,11 @@ impl SelectStatement {
     /// Return the `OFFSET` value, if any.
     pub fn get_offset(&self) -> Option<&Value> {
         self.offset.as_ref()
+    }
+
+    /// Return the row-locking clause, if any.
+    pub fn get_lock(&self) -> Option<&LockClause> {
+        self.lock.as_ref()
     }
 
     /// Row locking (if supported).

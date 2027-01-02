@@ -107,6 +107,11 @@ impl DeleteStatement {
         self
     }
 
+    /// Return the configured row limit, if any.
+    pub fn get_limit(&self) -> Option<&Value> {
+        self.limit.as_ref()
+    }
+
     /// RETURNING expressions.
     ///
     /// # Examples

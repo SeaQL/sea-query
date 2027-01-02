@@ -64,6 +64,57 @@ impl InsertStatement {
         Self::default()
     }
 
+    /// Return the target table, if any.
+    pub fn get_table(&self) -> Option<&TableRef> {
+        self.table.as_deref()
+    }
+
+    /// Return the insert columns.
+    pub fn get_columns(&self) -> &[DynIden] {
+        &self.columns
+    }
+
+    /// Return the `VALUES` rows, if the insert uses an explicit value list.
+    pub fn get_values(&self) -> Option<&[Vec<Expr>]> {
+        match &self.source {
+            Some(InsertValueSource::Values(rows)) => Some(rows),
+            _ => None,
+        }
+    }
+
+    /// Return the source query, if the insert uses `INSERT ... SELECT`.
+    pub fn get_select(&self) -> Option<&SelectStatement> {
+        match &self.source {
+            Some(InsertValueSource::Select(select)) => Some(select),
+            _ => None,
+        }
+    }
+
+    /// Return the `ON CONFLICT` clause, if any.
+    pub fn get_on_conflict(&self) -> Option<&OnConflict> {
+        self.on_conflict.as_ref()
+    }
+
+    /// Return the `RETURNING` clause, if any.
+    pub fn get_returning(&self) -> Option<&ReturningClause> {
+        self.returning.as_ref()
+    }
+
+    /// Return the default-values row count, if configured.
+    pub fn get_default_values(&self) -> Option<u32> {
+        self.default_values
+    }
+
+    /// Return the `WITH` clause, if any.
+    pub fn get_with(&self) -> Option<&WithClause> {
+        self.with.as_ref()
+    }
+
+    /// Return whether the statement uses `REPLACE`.
+    pub fn is_replace(&self) -> bool {
+        self.replace
+    }
+
     /// Take the ownership of data in the current [`SelectStatement`]
     pub fn take(&mut self) -> Self {
         Self {
