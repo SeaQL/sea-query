@@ -182,7 +182,6 @@ pub struct LockClause {
     pub(crate) behavior: Option<LockBehavior>,
 }
 
-// AI-generated:
 impl LockClause {
     /// Return the lock type.
     pub fn get_type(&self) -> LockType {
@@ -2343,7 +2342,6 @@ impl SelectStatement {
         self.offset.as_ref()
     }
 
-    // AI-generated:
     /// Return the row-locking clause, if any.
     pub fn get_lock(&self) -> Option<&LockClause> {
         self.lock.as_ref()
